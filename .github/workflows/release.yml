@@ -10,39 +10,44 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ [invalid URL] }})
+    name: Build (${{ matrix.triple }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+            triple: x86_64-unknown-linux-gnu
             asset: linux-x86_64
           - os: macos-latest
-            target: aarch64-apple-darwin
+            triple: aarch64-apple-darwin
             asset: macos-aarch64
           - os: macos-15-intel
-            target: x86_64-apple-darwin
+            triple: x86_64-apple-darwin
             asset: macos-x86_64
 
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git checkout "${GITHUB_SHA}"
 
       - name: Install Rust target
         run: |
           rustup update stable
           rustup default stable
-          rustup target add ${{ [invalid URL] }}
+          rustup target add ${{ matrix.triple }}
 
       - name: Build release binary
-        run: cargo build --locked --release --target ${{ [invalid URL] }}
+        run: cargo build --locked --release --target ${{ matrix.triple }}
 
       - name: Package archive
         run: |
           TAG="${GITHUB_REF_NAME}"
           ARCHIVE="termos-${TAG}-${{ matrix.asset }}.tar.gz"
-          tar -czf "${ARCHIVE}" -C "target/${{ [invalid URL] }}/release" termos
+          tar -czf "${ARCHIVE}" -C "target/${{ matrix.triple }}/release" termos
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
           else
