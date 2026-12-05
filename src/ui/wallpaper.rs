@@ -1,0 +1,849 @@
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
+use ratatui::Frame;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WallpaperKind {
+    Alpine,
+    Skyline,
+    Grid,
+    Contour,
+    Starfield,
+    Minimal,
+    Custom(PathBuf),
+}
+
+impl WallpaperKind {
+    pub fn try_from_spec(spec: &str, custom_files: &[PathBuf]) -> Option<Self> {
+        match spec.to_lowercase().as_str() {
+            "skyline" => Some(WallpaperKind::Skyline),
+            "grid" => Some(WallpaperKind::Grid),
+            "alpine" => Some(WallpaperKind::Alpine),
+            "contour" => Some(WallpaperKind::Contour),
+            "starfield" => Some(WallpaperKind::Starfield),
+            "minimal" => Some(WallpaperKind::Minimal),
+            other => custom_files
+                .iter()
+                .find(|p| {
+                    p.file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|n| n.to_lowercase() == other)
+                        .unwrap_or(false)
+                })
+                .map(|found| WallpaperKind::Custom(found.clone())),
+        }
+    }
+
+    pub fn from_spec(spec: &str, custom_files: &[PathBuf]) -> Self {
+        Self::try_from_spec(spec, custom_files).unwrap_or(WallpaperKind::Alpine)
+    }
+
+    pub fn id_string(&self) -> String {
+        match self {
+            WallpaperKind::Alpine => "alpine".to_string(),
+            WallpaperKind::Skyline => "skyline".to_string(),
+            WallpaperKind::Grid => "grid".to_string(),
+            WallpaperKind::Contour => "contour".to_string(),
+            WallpaperKind::Starfield => "starfield".to_string(),
+            WallpaperKind::Minimal => "minimal".to_string(),
+            WallpaperKind::Custom(p) => p
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "alpine".to_string()),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            WallpaperKind::Alpine => "Alpine".to_string(),
+            WallpaperKind::Skyline => "Skyline".to_string(),
+            WallpaperKind::Grid => "Grid".to_string(),
+            WallpaperKind::Contour => "Contour".to_string(),
+            WallpaperKind::Starfield => "Starfield".to_string(),
+            WallpaperKind::Minimal => "Minimal".to_string(),
+            WallpaperKind::Custom(p) => p
+                .file_stem()
+                .map(|s| {
+                    crate::notifications::sanitize_ipc_text(&s.to_string_lossy())
+                        .chars()
+                        .take(10)
+                        .collect()
+                })
+                .filter(|s: &String| !s.is_empty())
+                .unwrap_or_else(|| "Image".to_string()),
+        }
+    }
+
+    pub fn next(&self, custom_files: &[PathBuf]) -> Self {
+        let mut cycle = vec![
+            WallpaperKind::Contour,
+            WallpaperKind::Starfield,
+            WallpaperKind::Minimal,
+            WallpaperKind::Alpine,
+            WallpaperKind::Skyline,
+            WallpaperKind::Grid,
+        ];
+        for p in custom_files {
+            cycle.push(WallpaperKind::Custom(p.clone()));
+        }
+        let pos = cycle.iter().position(|w| w == self).unwrap_or(0);
+        cycle[(pos + 1) % cycle.len()].clone()
+    }
+}
+
+const MAX_WALLPAPER_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CUSTOM_WALLPAPERS: usize = 64;
+
+pub fn discover_custom_wallpapers() -> Vec<PathBuf> {
+    let Some(base) = dirs::config_dir() else { return Vec::new(); };
+    let root_dir = base.join("termos");
+    let dir = root_dir.join("wallpapers");
+    if crate::config::ensure_private_dir(&root_dir, &dir).is_err() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in rd.flatten().take(1024) {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_file() || meta.len() > MAX_WALLPAPER_BYTES {
+            continue;
+        }
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::uid(&meta) != crate::config::current_uid() {
+            continue;
+        }
+        if matches!(
+            path.extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_lowercase())
+                .as_deref(),
+            Some("png" | "jpg" | "jpeg" | "webp")
+        ) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out.truncate(MAX_CUSTOM_WALLPAPERS);
+    out
+}
+
+/// Living monochrome pixel-art wallpapers + custom image loader rendered via half-blocks (`▀`).
+pub fn draw_pixel_wallpaper(
+    frame: &mut Frame,
+    area: Rect,
+    kind: &WallpaperKind,
+    tick: u64,
+    cpu_pct: u16,
+) {
+    const MAX_WP_W: usize = 1024;
+    const MAX_WP_H: usize = 512;
+    let w = area.width as usize;
+    let h = area.height as usize;
+    if w < 10 || h < 6 {
+        return;
+    }
+    if w > MAX_WP_W || h > MAX_WP_H || w.saturating_mul(h).saturating_mul(2) > 524_288 {
+        frame.render_widget(
+            ratatui::widgets::Block::default().style(Style::default().bg(SKY_TOP)),
+            area,
+        );
+        return;
+    }
+
+    // Ultra-crisp 2x4 Braille presets (8 subpixels per character cell)
+    match kind {
+        WallpaperKind::Contour => {
+            draw_braille_contour(frame, area, tick);
+            return;
+        }
+        WallpaperKind::Starfield => {
+            draw_braille_starfield(frame, area, tick);
+            return;
+        }
+        _ => {}
+    }
+
+    // High-resolution 2x2 Quadrant renderer (4 subpixels per character cell)
+    let pw = w * 2;
+    let ph = h * 2;
+    let mut pixels = vec![vec![SKY_TOP; pw]; ph];
+
+    match kind {
+        WallpaperKind::Alpine => paint_alpine(&mut pixels, pw, ph, tick, cpu_pct),
+        WallpaperKind::Skyline => paint_skyline(&mut pixels, pw, ph, tick),
+        WallpaperKind::Grid => paint_grid(&mut pixels, pw, ph, tick),
+        WallpaperKind::Minimal => paint_minimal(&mut pixels, pw, ph),
+        WallpaperKind::Custom(path) => {
+            if !paint_custom_image(&mut pixels, pw, ph, path) {
+                paint_alpine(&mut pixels, pw, ph, tick, cpu_pct);
+            }
+        }
+        WallpaperKind::Contour | WallpaperKind::Starfield => unreachable!(),
+    }
+
+    let buf = frame.buffer_mut();
+    for row in 0..h {
+        let y0 = row * 2;
+        let y1 = (y0 + 1).min(ph - 1);
+        for col in 0..w {
+            let x0 = col * 2;
+            let x1 = (x0 + 1).min(pw - 1);
+            let (sym, fg, bg) = quadrant_cell(
+                pixels[y0][x0],
+                pixels[y0][x1],
+                pixels[y1][x0],
+                pixels[y1][x1],
+            );
+            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                cell.set_symbol(sym).set_style(Style::default().fg(fg).bg(bg));
+            }
+        }
+    }
+}
+
+struct CachedWallpaper {
+    path: PathBuf,
+    modified: std::time::SystemTime,
+    len: u64,
+    #[cfg(unix)]
+    dev_ino_ctime: (u64, u64, i64, i64),
+    pw: usize,
+    ph: usize,
+    pixels: Option<Vec<Vec<Color>>>,
+}
+
+static WALLPAPER_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<CachedWallpaper>>> =
+    std::sync::OnceLock::new();
+
+fn paint_custom_image(pixels: &mut [Vec<Color>], pw: usize, ph: usize, path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !meta.file_type().is_file() || meta.len() > MAX_WALLPAPER_BYTES {
+        return false;
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::uid(&meta) != crate::config::current_uid() {
+        return false;
+    }
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let len = meta.len();
+    #[cfg(unix)]
+    let dev_ino_ctime = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+    };
+
+    let cache = WALLPAPER_CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some(ref entry) = *guard {
+            let meta_match = {
+                #[cfg(unix)]
+                {
+                    entry.dev_ino_ctime == dev_ino_ctime
+                }
+                #[cfg(not(unix))]
+                {
+                    true
+                }
+            };
+            if entry.path == path
+                && entry.modified == modified
+                && entry.len == len
+                && meta_match
+                && entry.pw == pw
+                && entry.ph == ph
+            {
+                if let Some(ref cached) = entry.pixels {
+                    for (dst, src) in pixels.iter_mut().zip(cached.iter()).take(ph) {
+                        dst[..pw].copy_from_slice(&src[..pw]);
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
+
+    let decoded = (|| -> Option<Vec<Vec<Color>>> {
+        let bytes = crate::config::read_owned_regular_bytes_capped(path, MAX_WALLPAPER_BYTES).ok()?;
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(4096);
+        limits.max_image_height = Some(4096);
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        reader.limits(limits);
+        let img = reader.decode().ok()?;
+        if img.width() == 0 || img.height() == 0 {
+            return None;
+        }
+        let resized = img
+            .resize_exact(
+                pw as u32,
+                ph as u32,
+                image::imageops::FilterType::Triangle,
+            )
+            .to_rgb8();
+        let mut cached_pixels = vec![vec![SKY_TOP; pw]; ph];
+        for (y, row) in cached_pixels.iter_mut().enumerate().take(ph) {
+            for (x, px) in row.iter_mut().enumerate().take(pw) {
+                let p = resized.get_pixel(x as u32, y as u32);
+                *px = Color::Rgb(p[0], p[1], p[2]);
+            }
+        }
+        Some(cached_pixels)
+    })();
+
+    let ok = if let Some(ref cached_pixels) = decoded {
+        for (dst, src) in pixels.iter_mut().zip(cached_pixels.iter()).take(ph) {
+            dst[..pw].copy_from_slice(&src[..pw]);
+        }
+        true
+    } else {
+        false
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CachedWallpaper {
+            path: path.to_path_buf(),
+            modified,
+            len,
+            #[cfg(unix)]
+            dev_ino_ctime,
+            pw,
+            ph,
+            pixels: decoded,
+        });
+    }
+    ok
+}
+
+fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_pct: u16) {
+    for (y, row) in pixels.iter_mut().enumerate() {
+        let t = y as f64 / ph as f64;
+        let c = if t < 0.25 {
+            SKY_TOP
+        } else if t < 0.50 {
+            SKY_MID
+        } else {
+            SKY_LOW
+        };
+        row.fill(c);
+    }
+
+    // Living starfield with gentle monochrome twinkle
+    let phase = tick / 2;
+    for (y, row) in pixels.iter_mut().enumerate().take(ph * 45 / 100).skip(2) {
+        for (x, pixel) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
+            let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 277;
+            if hash == 0 {
+                let twinkle = (phase + x as u64 + y as u64).is_multiple_of(7);
+                *pixel = if twinkle { GRAY_LIGHT } else { WHITE };
+            } else if hash == 7 {
+                let twinkle = (phase + x as u64).is_multiple_of(9);
+                *pixel = if twinkle { WHITE } else { GRAY_LIGHT };
+            } else if hash == 19 {
+                *pixel = GRAY_MID;
+            }
+        }
+    }
+
+    let moon_cx = (pw * 74 / 100) as isize;
+    let moon_cy = (ph * 22 / 100) as isize;
+    let moon_r = (ph / 8).clamp(4, 9) as isize;
+    for dy in -moon_r..=moon_r {
+        for dx in -moon_r..=moon_r {
+            let dist2 = dx * dx + dy * dy;
+            if dist2 <= moon_r * moon_r {
+                let cdx = dx - (moon_r / 2);
+                let cdy = dy + (moon_r / 4);
+                let cut2 = cdx * cdx + cdy * cdy;
+                let px = moon_cx + dx;
+                let py = moon_cy + dy;
+                if px >= 0
+                    && (px as usize) < pw
+                    && py >= 0
+                    && (py as usize) < ph
+                    && cut2 > (moon_r * moon_r * 78) / 100
+                {
+                    let c = if dist2 > (moon_r * moon_r * 60) / 100 {
+                        WHITE
+                    } else {
+                        SILVER
+                    };
+                    pixels[py as usize][px as usize] = c;
+                }
+            }
+        }
+    }
+
+    let horizon = ph * 68 / 100;
+
+    for x in 0..pw {
+        let nx = x as f64 / pw as f64;
+        let ridge = horizon as f64
+            - (ph as f64 * 0.24) * (nx * 4.5 + 0.4).sin().abs().powf(1.2)
+            - (ph as f64 * 0.12) * (nx * 11.0 + 1.2).cos().abs();
+        let top_y = (ridge as usize).clamp(4, horizon);
+        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top_y) {
+            let depth = y - top_y;
+            row[x] = if depth <= 1 && top_y < horizon.saturating_sub(ph / 6) {
+                SILVER
+            } else if depth <= 3 {
+                GRAY_LIGHT
+            } else {
+                RIDGE_FAR
+            };
+        }
+    }
+
+    let mut mid_profile = vec![horizon; pw];
+    for (x, slot) in mid_profile.iter_mut().enumerate() {
+        let nx = x as f64 / pw as f64;
+        let peak_l = (-((nx - 0.26) / 0.16).powi(2)).exp() * (ph as f64 * 0.30);
+        let peak_r = (-((nx - 0.66) / 0.18).powi(2)).exp() * (ph as f64 * 0.26);
+        let jag = ((nx * 36.0).sin() * 1.4).round();
+        let top_y = ((horizon as f64) - peak_l - peak_r + jag) as usize;
+        *slot = top_y.clamp(6, horizon);
+    }
+
+    for x in 0..pw {
+        let top_y = mid_profile[x];
+        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top_y) {
+            let depth = y - top_y;
+            let slope_lit = x + 1 < pw && mid_profile[x + 1] > top_y;
+            row[x] = if depth == 0 && slope_lit {
+                WHITE
+            } else if depth <= 2 && slope_lit {
+                GRAY_LIGHT
+            } else {
+                RIDGE_MID
+            };
+        }
+    }
+
+    // Alpine observatory dome with reactive CPU telemetry beacon on the spire
+    let obs_x = pw * 26 / 100;
+    let obs_base_y = mid_profile[obs_x];
+    if obs_base_y >= 7 && obs_x >= 4 && obs_x + 5 < pw {
+        for dx in 0..=6 {
+            let px = obs_x - 3 + dx;
+            pixels[obs_base_y - 1][px] = GRAY_LIGHT;
+            pixels[obs_base_y - 2][px] = if dx == 3 { WHITE } else { SILVER };
+        }
+        for dx in 1..=5 {
+            let px = obs_x - 3 + dx;
+            pixels[obs_base_y - 3][px] = WHITE;
+        }
+        for dx in 2..=4 {
+            let px = obs_x - 3 + dx;
+            pixels[obs_base_y - 4][px] = SILVER;
+        }
+        pixels[obs_base_y - 5][obs_x] = GRAY_LIGHT;
+        let blink_rate = if cpu_pct > 40 { 2 } else { 5 };
+        pixels[obs_base_y - 6][obs_x] = if tick.is_multiple_of(blink_rate) {
+            WHITE
+        } else {
+            GRAY_MID
+        };
+    }
+
+    for x in 0..pw {
+        let nx = x as f64 / pw as f64;
+        let fg_l = (-((nx - 0.08) / 0.14).powi(2)).exp() * (ph as f64 * 0.16);
+        let fg_r = (-((nx - 0.92) / 0.16).powi(2)).exp() * (ph as f64 * 0.18);
+        let top_y = ((horizon as f64) - fg_l - fg_r) as usize;
+        for row in pixels.iter_mut().take(horizon).skip(top_y.min(horizon)) {
+            row[x] = RIDGE_NEAR;
+        }
+    }
+
+    // Living moonlight lake shimmer
+    let (sky_and_peaks, lake) = pixels.split_at_mut(horizon);
+    for (dy, row) in lake.iter_mut().enumerate() {
+        let mirror_y = horizon.saturating_sub(1 + (dy * 2 / 3));
+        for (x, pixel) in row.iter_mut().enumerate() {
+            let base = if dy == 0 {
+                GRAY_MID
+            } else if dy.is_multiple_of(3) {
+                LAKE_RIPPLE
+            } else {
+                LAKE_DARK
+            };
+            let dist_moon = (x as isize - moon_cx).abs();
+            let shimmer_w = 2 + (dy as isize / 3);
+            let wave = (x + dy * 3 + ((tick / 2) % 5) as usize).is_multiple_of(5);
+            if dist_moon <= shimmer_w && dy.is_multiple_of(2) && !wave {
+                *pixel = if dist_moon <= 1 { SILVER } else { GRAY_MID };
+            } else if mirror_y < horizon && sky_and_peaks[mirror_y][x] == RIDGE_MID && dy < 8 {
+                *pixel = LAKE_REFLECT;
+            } else {
+                *pixel = base;
+            }
+        }
+    }
+}
+
+fn paint_skyline(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
+    let horizon = ph * 72 / 100;
+    for (y, row) in pixels.iter_mut().enumerate() {
+        row.fill(if y < ph / 3 {
+            SKY_TOP
+        } else if y < horizon {
+            SKY_MID
+        } else {
+            LAKE_DARK
+        });
+    }
+
+    for (y, row) in pixels.iter_mut().enumerate().take(ph * 32 / 100).skip(2) {
+        for (x, px) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
+            if (x.wrapping_mul(59393) ^ y.wrapping_mul(17389)) % 311 == 0 {
+                *px = GRAY_LIGHT;
+            }
+        }
+    }
+
+    let mut x = 2;
+    let mut idx = 0usize;
+    while x < pw.saturating_sub(4) {
+        let bw = 5 + (idx * 7 % 7);
+        let bh = (ph * 18 / 100) + ((idx * 13 + 5) % (ph * 28 / 100).max(4));
+        let top = horizon.saturating_sub(bh);
+        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top) {
+            for px in row.iter_mut().take((x + bw).min(pw)).skip(x) {
+                *px = if y == top { GRAY_MID } else { RIDGE_FAR };
+            }
+        }
+        x += bw + 1;
+        idx += 1;
+    }
+
+    let mut fx = 0;
+    let mut fidx = 1usize;
+    let slow_shift = ((tick / 12) % 5) as usize;
+    while fx < pw {
+        let bw = 6 + (fidx * 5 % 9);
+        let bh = (ph * 14 / 100) + ((fidx * 17 + 3) % (ph * 36 / 100).max(6));
+        let top = horizon.saturating_sub(bh);
+        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top) {
+            for (bx, px) in row.iter_mut().enumerate().take((fx + bw).min(pw)).skip(fx) {
+                let is_win = y > top + 1
+                    && y + 2 < horizon
+                    && (y - top).is_multiple_of(2)
+                    && bx > fx
+                    && bx + 1 < (fx + bw).min(pw)
+                    && (bx - fx) % 2 == 1;
+                if is_win && (bx * 31 + y * 17 + fidx * 13 + slow_shift).is_multiple_of(5) {
+                    *px = if (bx + y).is_multiple_of(3) { WHITE } else { SILVER };
+                } else {
+                    *px = if y == top { GRAY_LIGHT } else { RIDGE_MID };
+                }
+            }
+        }
+        if bh > ph * 34 / 100 && top >= 4 {
+            let sx = (fx + bw / 2).min(pw - 1);
+            pixels[top - 1][sx] = GRAY_LIGHT;
+            pixels[top - 2][sx] = GRAY_LIGHT;
+            pixels[top - 3][sx] = if tick.wrapping_add(fidx as u64).is_multiple_of(4) {
+                WHITE
+            } else {
+                GRAY_MID
+            };
+        }
+        fx += bw + 2;
+        fidx += 1;
+    }
+
+    let (city, water) = pixels.split_at_mut(horizon);
+    for (dy, row) in water.iter_mut().enumerate() {
+        let mirror_y = horizon.saturating_sub(1 + (dy * 3 / 2));
+        for (x, px) in row.iter_mut().enumerate() {
+            if dy == 0 {
+                *px = GRAY_MID;
+            } else if mirror_y < horizon
+                && (city[mirror_y][x] == WHITE || city[mirror_y][x] == SILVER)
+            {
+                *px = if (x + dy + ((tick / 3) % 2) as usize).is_multiple_of(2) {
+                    GRAY_MID
+                } else {
+                    LAKE_RIPPLE
+                };
+            } else {
+                *px = if dy.is_multiple_of(3) { LAKE_RIPPLE } else { LAKE_DARK };
+            }
+        }
+    }
+}
+
+fn paint_grid(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
+    let horizon = ph * 56 / 100;
+    let drift = (tick / 3) as usize % 6;
+    for (y, row) in pixels.iter_mut().enumerate() {
+        for (x, px) in row.iter_mut().enumerate() {
+            if y < horizon {
+                *px = if y.is_multiple_of(6) && x.is_multiple_of(8) {
+                    RIDGE_FAR
+                } else {
+                    SKY_TOP
+                };
+            } else if y == horizon {
+                *px = GRAY_MID;
+            } else {
+                let dy = y - horizon;
+                let step_y = (dy + drift) == 2
+                    || (dy + drift) == 6
+                    || (dy + drift) == 11
+                    || (dy + drift) == 17
+                    || (dy + drift) == 24;
+                let cx = pw as isize / 2;
+                let rel_x = x as isize - cx;
+                let spread = (dy as isize + 4).max(1);
+                let ray = ((rel_x * 6) % spread).abs() == 0;
+                *px = if step_y || ray { RIDGE_FAR } else { LAKE_DARK };
+            }
+        }
+    }
+}
+
+const SKY_TOP: Color = Color::Rgb(11, 12, 15);
+const SKY_MID: Color = Color::Rgb(16, 18, 22);
+const SKY_LOW: Color = Color::Rgb(24, 27, 33);
+
+const RIDGE_FAR: Color = Color::Rgb(42, 46, 54);
+const RIDGE_MID: Color = Color::Rgb(26, 29, 36);
+const RIDGE_NEAR: Color = Color::Rgb(14, 16, 20);
+
+const LAKE_DARK: Color = Color::Rgb(12, 14, 18);
+const LAKE_RIPPLE: Color = Color::Rgb(18, 20, 26);
+const LAKE_REFLECT: Color = Color::Rgb(22, 25, 31);
+
+const GRAY_MID: Color = Color::Rgb(84, 90, 102);
+const GRAY_LIGHT: Color = Color::Rgb(142, 148, 160);
+const SILVER: Color = Color::Rgb(198, 204, 214);
+const WHITE: Color = Color::Rgb(240, 243, 248);
+
+fn color_to_rgb(c: Color) -> (u8, u8, u8) {
+    match c {
+        Color::Rgb(r, g, b) => (r, g, b),
+        _ => (12, 13, 16),
+    }
+}
+
+/// Choose the optimal 2x2 Unicode quadrant glyph and (fg, bg) colors for 4 subpixels.
+fn quadrant_cell(tl: Color, tr: Color, bl: Color, br: Color) -> (&'static str, Color, Color) {
+    const QUADS: [&str; 16] = [
+        " ", "▘", "▝", "▀", "▖", "▌", "▞", "▛",
+        "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█",
+    ];
+    let c = [
+        color_to_rgb(tl),
+        color_to_rgb(tr),
+        color_to_rgb(bl),
+        color_to_rgb(br),
+    ];
+    if c[0] == c[1] && c[1] == c[2] && c[2] == c[3] {
+        return (" ", tl, tl);
+    }
+    let mut best_mask: usize = 3; // default top half-block
+    let mut best_err: u64 = u64::MAX;
+    let mut best_fg = c[0];
+    let mut best_bg = c[2];
+
+    for mask in 1usize..15usize {
+        let (mut fr, mut fg_sum, mut fb, mut fc) = (0u32, 0u32, 0u32, 0u32);
+        let (mut br_sum, mut bg_sum, mut bb, mut bc) = (0u32, 0u32, 0u32, 0u32);
+        for (i, &(r, g, b)) in c.iter().enumerate() {
+            if (mask & (1 << i)) != 0 {
+                fr += r as u32;
+                fg_sum += g as u32;
+                fb += b as u32;
+                fc += 1;
+            } else {
+                br_sum += r as u32;
+                bg_sum += g as u32;
+                bb += b as u32;
+                bc += 1;
+            }
+        }
+        let fg_avg = ((fr / fc) as u8, (fg_sum / fc) as u8, (fb / fc) as u8);
+        let bg_avg = ((br_sum / bc) as u8, (bg_sum / bc) as u8, (bb / bc) as u8);
+        let mut err: u64 = 0;
+        for (i, &(r, g, b)) in c.iter().enumerate() {
+            let (tr, tg, tb) = if (mask & (1 << i)) != 0 { fg_avg } else { bg_avg };
+            let dr = r as i32 - tr as i32;
+            let dg = g as i32 - tg as i32;
+            let db = b as i32 - tb as i32;
+            err += (dr * dr + dg * dg + db * db) as u64;
+        }
+        if err < best_err {
+            best_err = err;
+            best_mask = mask;
+            best_fg = fg_avg;
+            best_bg = bg_avg;
+        }
+    }
+    (
+        QUADS[best_mask],
+        Color::Rgb(best_fg.0, best_fg.1, best_fg.2),
+        Color::Rgb(best_bg.0, best_bg.1, best_bg.2),
+    )
+}
+
+fn paint_minimal(pixels: &mut [Vec<Color>], pw: usize, ph: usize) {
+    const BAYER4: [[i32; 4]; 4] = [
+        [0, 8, 2, 10],
+        [12, 4, 14, 6],
+        [3, 11, 1, 9],
+        [15, 7, 13, 5],
+    ];
+    for (y, row) in pixels.iter_mut().enumerate().take(ph) {
+        let fy = y as f32 / ph.max(1) as f32;
+        for (x, px) in row.iter_mut().enumerate().take(pw) {
+            let fx = x as f32 / pw.max(1) as f32;
+            let dither = (BAYER4[y & 3][x & 3] - 8) as f32 * 0.18;
+            let glow = (-((fx - 0.5).powi(2) * 3.0 + (fy - 0.35).powi(2) * 4.5)).exp() * 14.0;
+            let r = (10.0 + fy * 10.0 + glow * 0.7 + dither).clamp(6.0, 42.0) as u8;
+            let g = (11.0 + fy * 12.0 + glow * 0.85 + dither).clamp(7.0, 48.0) as u8;
+            let b = (15.0 + fy * 16.0 + glow * 1.15 + dither).clamp(10.0, 62.0) as u8;
+            *px = Color::Rgb(r, g, b);
+        }
+    }
+}
+
+/// 2x4 Braille topographic contour map (8 subpixels per character cell).
+fn draw_braille_contour(frame: &mut Frame, area: Rect, tick: u64) {
+    const DOT_BITS: [[u8; 2]; 4] = [
+        [0x01, 0x08],
+        [0x02, 0x10],
+        [0x04, 0x20],
+        [0x40, 0x80],
+    ];
+    let w = area.width as usize;
+    let h = area.height as usize;
+    let bw = (w * 2).max(1) as f64;
+    let bh = (h * 4).max(1) as f64;
+    let phase = (tick as f64) * 0.015;
+    let buf = frame.buffer_mut();
+
+    for row in 0..h {
+        let fy_cell = row as f64 / h.max(1) as f64;
+        let bg = Color::Rgb(
+            (10.0 + fy_cell * 6.0) as u8,
+            (11.0 + fy_cell * 7.0) as u8,
+            (15.0 + fy_cell * 10.0) as u8,
+        );
+        let fg = Color::Rgb(
+            (46.0 + fy_cell * 24.0) as u8,
+            (54.0 + fy_cell * 28.0) as u8,
+            (68.0 + fy_cell * 32.0) as u8,
+        );
+        for col in 0..w {
+            let mut bits: u8 = 0;
+            for (sy, dot_row) in DOT_BITS.iter().enumerate() {
+                let y = (row * 4 + sy) as f64 / bh * 5.2;
+                for (sx, &dot_bit) in dot_row.iter().enumerate() {
+                    let x = (col * 2 + sx) as f64 / bw * 8.5;
+                    let elev = (x * 0.9 + phase * 0.4).sin() * (y * 1.1).cos()
+                        + 0.55 * (x * 1.7 - y * 1.3 + phase * 0.25).sin()
+                        + 0.35 * ((x - 4.2).hypot(y - 2.6) * 2.1).cos();
+                    let band = (elev * 4.2).fract().abs();
+                    if band < 0.14 {
+                        bits |= dot_bit;
+                    }
+                }
+            }
+            let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+            let mut sym = [0u8; 4];
+            let s = ch.encode_utf8(&mut sym);
+            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                cell.set_symbol(s).set_style(Style::default().fg(fg).bg(bg));
+            }
+        }
+    }
+}
+
+/// 2x4 Braille crisp starfield with subtle nebula horizon (8 subpixels per cell).
+fn draw_braille_starfield(frame: &mut Frame, area: Rect, tick: u64) {
+    const DOT_BITS: [[u8; 2]; 4] = [
+        [0x01, 0x08],
+        [0x02, 0x10],
+        [0x04, 0x20],
+        [0x40, 0x80],
+    ];
+    let w = area.width as usize;
+    let h = area.height as usize;
+    let buf = frame.buffer_mut();
+
+    for row in 0..h {
+        let fy = row as f64 / h.max(1) as f64;
+        let bg = Color::Rgb(
+            (8.0 + fy * 10.0) as u8,
+            (9.0 + fy * 11.0) as u8,
+            (14.0 + fy * 16.0) as u8,
+        );
+        for col in 0..w {
+            let mut bits: u8 = 0;
+            let mut bright = false;
+            for (sy, dot_row) in DOT_BITS.iter().enumerate() {
+                let py = (row * 4 + sy) as u64;
+                for (sx, &dot_bit) in dot_row.iter().enumerate() {
+                    let px = (col * 2 + sx) as u64;
+                    let hval = px
+                        .wrapping_mul(374_761_393)
+                        .wrapping_add(py.wrapping_mul(668_265_263))
+                        .wrapping_mul(1_274_126_177);
+                    let z = hval ^ (hval >> 16);
+                    if z.is_multiple_of(197) {
+                        let twinkle = !((tick / 6).wrapping_add(z % 31)).is_multiple_of(9);
+                        if twinkle {
+                            bits |= dot_bit;
+                            if z.is_multiple_of(7) {
+                                bright = true;
+                            }
+                        }
+                    }
+                }
+            }
+            let fg = if bright {
+                Color::Rgb(178, 192, 214)
+            } else {
+                Color::Rgb(84, 96, 118)
+            };
+            let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+            let mut sym = [0u8; 4];
+            let s = ch.encode_utf8(&mut sym);
+            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                cell.set_symbol(s).set_style(Style::default().fg(fg).bg(bg));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quadrant_cell_selects_exact_subpixel_glyphs() {
+        let a = Color::Rgb(200, 200, 200);
+        let b = Color::Rgb(10, 10, 10);
+        let (sym, _, _) = quadrant_cell(a, a, b, b);
+        assert!(sym == "▀" || sym == "▄");
+        let (sym_tl, _, _) = quadrant_cell(a, b, b, b);
+        assert!(sym_tl == "▘" || sym_tl == "▟");
+        let (sym_solid, _, _) = quadrant_cell(b, b, b, b);
+        assert_eq!(sym_solid, " ");
+    }
+}

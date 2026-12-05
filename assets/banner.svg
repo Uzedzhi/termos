@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="TermOS — Terminal Desktop Operating Environment">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0c10"/>
+      <stop offset="55%" stop-color="#11141c"/>
+      <stop offset="100%" stop-color="#0e1118"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#eceff4"/>
+      <stop offset="100%" stop-color="#88c0d0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="320" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="15" fill="none" stroke="#232836" stroke-width="2"/>
+
+  <!-- Subtle topographic contour lines -->
+  <g fill="none" stroke="#1e2433" stroke-width="1.4" opacity="0.85">
+    <path d="M-20 250 Q 220 180, 480 230 T 980 210 T 1240 245"/>
+    <path d="M-20 272 Q 240 205, 510 252 T 1010 232 T 1240 268"/>
+    <path d="M-20 294 Q 260 230, 540 274 T 1040 254 T 1240 290"/>
+    <path d="M-20 82 Q 300 40, 620 75 T 1240 55"/>
+  </g>
+
+  <!-- Minimal top bar preview -->
+  <rect x="36" y="26" width="1128" height="28" rx="6" fill="#151924" stroke="#252b3b" stroke-width="1"/>
+  <rect x="46" y="32" width="22" height="16" rx="4" fill="#eceff4"/>
+  <text x="57" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#0c0d10" text-anchor="middle">1</text>
+  <text x="82" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#6b7280">2   3   4</text>
+  <text x="600" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#d8dee9" text-anchor="middle">● TermOS v0.1.0</text>
+  <text x="1150" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#9aa5b8" text-anchor="end">Contour  │  CPU 12%  MEM 18%  │  ● Wi-Fi  ⚡92%</text>
+
+  <!-- Title & subtitle -->
+  <text x="72" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="54" font-weight="700" fill="url(#accent)" letter-spacing="-1">termos</text>
+  <rect x="282" y="114" width="72" height="26" rx="13" fill="#1b202e" stroke="#2f374b"/>
+  <text x="318" y="131" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#a3be8c" text-anchor="middle">v0.1.0</text>
+
+  <text x="74" y="192" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" fill="#c7d0e0">
+    A mouse-driven Desktop Operating Environment that runs in any terminal or over SSH.
+  </text>
+
+  <!-- Feature pills -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+    <rect x="72" y="220" width="154" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
+    <text x="149" y="239" fill="#d8dee9" text-anchor="middle">4 Workspaces</text>
+
+    <rect x="238" y="220" width="184" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
+    <text x="330" y="239" fill="#d8dee9" text-anchor="middle">Hi-Res Wallpapers</text>
+
+    <rect x="434" y="220" width="168" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
+    <text x="518" y="239" fill="#d8dee9" text-anchor="middle">Yazi + Multi-IDE</text>
+
+    <rect x="614" y="220" width="168" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
+    <text x="698" y="239" fill="#d8dee9" text-anchor="middle">Built-in Git &amp; Store</text>
+
+    <rect x="794" y="220" width="146" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
+    <text x="867" y="239" fill="#a3be8c" text-anchor="middle">100% Rust</text>
+  </g>
+</svg>
