@@ -26,13 +26,13 @@
   <rect x="46" y="32" width="22" height="16" rx="4" fill="#eceff4"/>
   <text x="57" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#0c0d10" text-anchor="middle">1</text>
   <text x="82" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#6b7280">2   3   4</text>
-  <text x="600" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#d8dee9" text-anchor="middle">● TermOS v0.2.0</text>
+  <text x="600" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#d8dee9" text-anchor="middle">● TermOS v0.3.0</text>
   <text x="1150" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#9aa5b8" text-anchor="end">Contour  │  CPU 12%  MEM 18%  │  ● Wi-Fi  ⚡92%</text>
 
   <!-- Title & subtitle -->
   <text x="72" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="54" font-weight="700" fill="url(#accent)" letter-spacing="-1">termos</text>
   <rect x="282" y="114" width="72" height="26" rx="13" fill="#1b202e" stroke="#2f374b"/>
-  <text x="318" y="131" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#a3be8c" text-anchor="middle">v0.2.0</text>
+  <text x="318" y="131" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#a3be8c" text-anchor="middle">v0.3.0</text>
 
   <text x="74" y="192" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" fill="#c7d0e0">
     A mouse-driven Desktop Operating Environment that runs in any terminal or over SSH.
@@ -44,15 +44,15 @@
     <text x="149" y="239" fill="#d8dee9" text-anchor="middle">4 Workspaces</text>
 
     <rect x="238" y="220" width="184" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
-    <text x="330" y="239" fill="#d8dee9" text-anchor="middle">Hi-Res Wallpapers</text>
+    <text x="330" y="239" fill="#d8dee9" text-anchor="middle">Kitty + Hi-Res Art</text>
 
     <rect x="434" y="220" width="168" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
-    <text x="518" y="239" fill="#d8dee9" text-anchor="middle">Yazi + Multi-IDE</text>
+    <text x="518" y="239" fill="#d8dee9" text-anchor="middle">Ctrl+K Palette</text>
 
     <rect x="614" y="220" width="168" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
     <text x="698" y="239" fill="#d8dee9" text-anchor="middle">Built-in Git &amp; Store</text>
 
     <rect x="794" y="220" width="146" height="30" rx="6" fill="#161b26" stroke="#2a3142"/>
-    <text x="867" y="239" fill="#a3be8c" text-anchor="middle">100% Rust</text>
+    <text x="867" y="239" fill="#a3be8c" text-anchor="middle">Rust 2024</text>
   </g>
 </svg>
