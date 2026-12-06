@@ -547,6 +547,69 @@ fn read_network_kind() -> NetKind {
     }
 }
 
+
+pub fn read_audio_volume() -> Option<(u8, bool)> {
+    // Try PipeWire wpctl first
+    if let Ok(out) = Command::new("wpctl")
+        .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+        .output()
+        && out.status.success()
+    {
+        let s = String::from_utf8_lossy(&out.stdout);
+        let muted = s.contains("MUTED");
+        for tok in s.split_whitespace() {
+            if let Ok(v) = tok.parse::<f32>() {
+                return Some(((v * 100.0).round().clamp(0.0, 150.0) as u8, muted));
+            }
+        }
+    }
+    // Try PulseAudio pactl
+    if let Ok(out) = Command::new("pactl")
+        .args(["get-sink-volume", "@DEFAULT_SINK@"])
+        .output()
+        && out.status.success()
+    {
+        let s = String::from_utf8_lossy(&out.stdout);
+        for tok in s.split_whitespace() {
+            if let Some(num) = tok.strip_suffix('%')
+                && let Ok(pct) = num.parse::<u8>()
+            {
+                let muted = Command::new("pactl")
+                    .args(["get-sink-mute", "@DEFAULT_SINK@"])
+                    .output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).contains("yes"))
+                    .unwrap_or(false);
+                return Some((pct.min(150), muted));
+            }
+        }
+    }
+    None
+}
+
+pub fn adjust_audio_volume(delta_pct: i8) {
+    if delta_pct == 0 {
+        let _ = Command::new("wpctl")
+            .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+            .status()
+            .or_else(|_| Command::new("pactl").args(["set-sink-mute", "@DEFAULT_SINK@", "toggle"]).status());
+        return;
+    }
+    let wp_arg = if delta_pct > 0 {
+        format!("{}%+", delta_pct)
+    } else {
+        format!("{}%-", delta_pct.unsigned_abs())
+    };
+    let pa_arg = if delta_pct > 0 {
+        format!("+{}%", delta_pct)
+    } else {
+        format!("-{}%", delta_pct.unsigned_abs())
+    };
+    let _ = Command::new("wpctl")
+        .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &wp_arg])
+        .status()
+        .or_else(|_| Command::new("pactl").args(["set-sink-volume", "@DEFAULT_SINK@", &pa_arg]).status());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
