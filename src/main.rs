@@ -1,3 +1,4 @@
+#![allow(clippy::collapsible_if)]
 mod app;
 mod cli;
 mod config;
@@ -414,11 +415,10 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
     if !app.should_quit {
         session::save_session(&app);
     }
-    if let Err(e) = terminal.show_cursor() {
-        if e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5) {
+    if let Err(e) = terminal.show_cursor()
+        && (e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5)) {
             std::mem::forget(terminal);
         }
-    }
 
     run_result
 }
@@ -445,7 +445,7 @@ type NfdsT = std::os::raw::c_ulong;
 type NfdsT = u32;
 
 #[cfg(unix)]
-extern "C" {
+unsafe extern "C" {
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
     fn siginterrupt(sig: i32, flag: i32) -> i32;
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;

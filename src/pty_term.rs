@@ -20,7 +20,7 @@ pub struct PtyTerminal {
 }
 
 #[cfg(unix)]
-extern "C" {
+unsafe extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
     fn getpgid(pid: i32) -> i32;
     fn getpgrp() -> i32;
@@ -31,8 +31,8 @@ impl Drop for PtyTerminal {
         if !self.reaped {
             if let Some(mut child) = self.child.take() {
                 #[cfg(unix)]
-                if let Some(pid) = child.process_id() {
-                    if pid > 1 && pid <= i32::MAX as u32 {
+                if let Some(pid) = child.process_id()
+                    && pid > 1 && pid <= i32::MAX as u32 {
                         let ipid = pid as i32;
                         unsafe {
                             let pgid = getpgid(ipid);
@@ -42,7 +42,6 @@ impl Drop for PtyTerminal {
                             }
                         }
                     }
-                }
                 let _ = child.kill();
                 let mut exited = false;
                 for _ in 0..8 {
@@ -94,8 +93,8 @@ impl PtyTerminal {
         for (k, v) in extra_env {
             cmd.env(k, v);
         }
-        if let Ok(home) = std::env::var("HOME") {
-            if std::path::Path::new(&home).is_absolute()
+        if let Ok(home) = std::env::var("HOME")
+            && std::path::Path::new(&home).is_absolute()
                 && !home.contains(':')
                 && !home.contains('\0')
             {
@@ -114,7 +113,6 @@ impl PtyTerminal {
                 };
                 cmd.env("PATH", new_path);
             }
-        }
         let mut child = pair.slave.spawn_command(cmd)?;
 
         let mut reader = match pair.master.try_clone_reader() {
@@ -164,9 +162,8 @@ impl PtyTerminal {
                         };
                         if (want_da1 || dsr_reply.is_some())
                             && last_reply.elapsed() >= std::time::Duration::from_millis(250)
-                        {
-                            if let Some(w_arc) = writer_bg.upgrade() {
-                                if let Ok(mut w) = w_arc.try_lock() {
+                            && let Some(w_arc) = writer_bg.upgrade()
+                                && let Ok(mut w) = w_arc.try_lock() {
                                     last_reply = std::time::Instant::now();
                                     if want_da1 {
                                         let _ = w.write_all(b"\x1b[?62;c");
@@ -176,20 +173,17 @@ impl PtyTerminal {
                                     }
                                     let _ = w.flush();
                                 }
-                            }
-                        }
                     }
                 }
             }
         });
 
-        if let Some(init) = initial_cmd {
-            if let Ok(mut w) = writer.lock() {
+        if let Some(init) = initial_cmd
+            && let Ok(mut w) = writer.lock() {
                 let _ = w.write_all(init.as_bytes());
                 let _ = w.write_all(b"\r");
                 let _ = w.flush();
             }
-        }
 
         Ok(Self {
             master: pair.master,

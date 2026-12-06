@@ -4,7 +4,7 @@ Thank you for your interest in contributing to **TermOS**!
 
 ## Development Setup
 
-1. Install Rust (1.75+): https://rustup.rs/
+1. Install Rust (1.85+): https://rustup.rs/
 2. Clone the repository and run the test suite:
 
 ```bash

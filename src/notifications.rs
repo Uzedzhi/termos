@@ -186,7 +186,7 @@ pub fn clip_queue_path() -> PathBuf {
 }
 
 #[cfg(unix)]
-extern "C" {
+unsafe extern "C" {
     fn flock(fd: i32, operation: i32) -> i32;
 }
 
@@ -246,13 +246,11 @@ fn acquire_queue_lock(queue_path: &Path, nonblocking: bool) -> anyhow::Result<Op
 fn append_atomic_line(path: &Path, line: &str) -> anyhow::Result<()> {
     let clean_path = sanitize_ipc_text(&path.to_string_lossy());
     if let Some(parent) = path.parent() {
-        if let Some(gp) = parent.parent().filter(|p| !p.as_os_str().is_empty()) {
-            if let Ok(m) = fs::symlink_metadata(gp) {
-                if m.file_type().is_symlink() {
+        if let Some(gp) = parent.parent().filter(|p| !p.as_os_str().is_empty())
+            && let Ok(m) = fs::symlink_metadata(gp)
+                && m.file_type().is_symlink() {
                     bail!("Refusing to traverse symlinked parent directory");
                 }
-            }
-        }
         crate::config::ensure_private_dir(parent, parent)?;
     }
     #[cfg(unix)]
@@ -298,13 +296,11 @@ fn drain_queue_lossy(path: &Path) -> String {
         return String::new();
     }
     if let Some(parent) = path.parent() {
-        if let Some(gp) = parent.parent().filter(|p| !p.as_os_str().is_empty()) {
-            if let Ok(m) = fs::symlink_metadata(gp) {
-                if m.file_type().is_symlink() {
+        if let Some(gp) = parent.parent().filter(|p| !p.as_os_str().is_empty())
+            && let Ok(m) = fs::symlink_metadata(gp)
+                && m.file_type().is_symlink() {
                     return String::new();
                 }
-            }
-        }
         if crate::config::verify_private_dir(parent).is_err() {
             return String::new();
         }
@@ -318,9 +314,9 @@ fn drain_queue_lossy(path: &Path) -> String {
     opts.read(true)
         .write(true)
         .custom_flags(crate::config::OPEN_NOFOLLOW_NONBLOCK);
-    if let Ok(mut file) = opts.open(path) {
-        if let Ok(meta) = file.metadata() {
-            if meta.file_type().is_file()
+    if let Ok(mut file) = opts.open(path)
+        && let Ok(meta) = file.metadata()
+            && meta.file_type().is_file()
                 && std::os::unix::fs::MetadataExt::uid(&meta) == crate::config::current_uid()
             {
                 use std::io::{Seek, SeekFrom};
@@ -345,8 +341,6 @@ fn drain_queue_lossy(path: &Path) -> String {
                     }
                 }
             }
-        }
-    }
     String::from_utf8_lossy(&buf).into_owned()
 }
 

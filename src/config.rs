@@ -119,7 +119,7 @@ pub const OPEN_NOFOLLOW_NONBLOCK: i32 = 0x0100 | 0x0004;
 pub const OPEN_NOFOLLOW_NONBLOCK: i32 = 0;
 
 #[cfg(unix)]
-extern "C" {
+unsafe extern "C" {
     fn geteuid() -> u32;
 }
 
@@ -154,18 +154,15 @@ fn create_private_dir_700(dir: &Path) -> Result<()> {
 
 pub fn check_no_symlink_parent(dir: &Path) -> Result<()> {
     if let Some(gp) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Ok(m) = fs::symlink_metadata(gp) {
-            if m.file_type().is_symlink() {
+        if let Ok(m) = fs::symlink_metadata(gp)
+            && m.file_type().is_symlink() {
                 anyhow::bail!("Refusing to traverse symlinked parent directory");
             }
-        }
-        if let Some(ggp) = gp.parent().filter(|p| !p.as_os_str().is_empty() && *p != Path::new("/")) {
-            if let Ok(m) = fs::symlink_metadata(ggp) {
-                if m.file_type().is_symlink() {
+        if let Some(ggp) = gp.parent().filter(|p| !p.as_os_str().is_empty() && *p != Path::new("/"))
+            && let Ok(m) = fs::symlink_metadata(ggp)
+                && m.file_type().is_symlink() {
                     anyhow::bail!("Refusing to traverse symlinked ancestor directory");
                 }
-            }
-        }
     }
     Ok(())
 }
@@ -283,11 +280,10 @@ pub fn ensure_private_dir(root: &Path, leaf: &Path) -> Result<()> {
 
 pub fn load_or_init_config() -> Result<TermosConfig> {
     let path = config_path()?;
-    if let Some(parent) = path.parent() {
-        if fs::symlink_metadata(parent).is_ok() {
+    if let Some(parent) = path.parent()
+        && fs::symlink_metadata(parent).is_ok() {
             verify_private_dir(parent)?;
         }
-    }
     match fs::symlink_metadata(&path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
