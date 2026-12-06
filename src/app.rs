@@ -362,6 +362,14 @@ pub struct HitRegions {
     pub project_rows: Vec<(Rect, usize)>,
     pub help_modal: Option<Rect>,
     pub add_app_modal: Option<Rect>,
+    pub palette_modal: Option<Rect>,
+    pub palette_rows: Vec<(Rect, usize)>,
+    pub quick_tray_btn: Option<Rect>,
+    pub quick_tray_modal: Option<Rect>,
+    pub quick_tray_vol_btns: Vec<(Rect, i8)>,
+    pub quick_tray_theme_btns: Vec<(Rect, ThemePreset)>,
+    pub quick_tray_wp_btns: Vec<(Rect, &'static str)>,
+    pub quick_tray_action_btns: Vec<(Rect, &'static str)>,
     pub windows: Vec<WindowHit>,
     pub desktop_area: Rect,
 }
@@ -439,6 +447,11 @@ pub struct App {
     pub add_app_cmd: String,
     pub add_app_field: usize,
     pub low_battery_warned: bool,
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_selected: usize,
+    pub quick_tray_open: bool,
+    pub audio_volume: Option<(u8, bool)>,
     pub notes_lines: Vec<String>,
     pub drag: Option<DragMode>,
     pub hits: HitRegions,
@@ -542,6 +555,11 @@ impl App {
             add_app_cmd: String::new(),
             add_app_field: 0,
             low_battery_warned: false,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_selected: 0,
+            quick_tray_open: false,
+            audio_volume: None,
             notes_lines,
             drag: None,
             hits: HitRegions::default(),
@@ -1591,6 +1609,170 @@ impl App {
         }
     }
 
+    pub fn move_focused_window_to_ws(&mut self, target_ws: usize) {
+        if target_ws >= WORKSPACE_COUNT || target_ws == self.active_ws {
+            return;
+        }
+        let Some(fid) = self.current_ws().focused else {
+            return;
+        };
+        let win = {
+            let ws = self.current_ws_mut();
+            let pos = ws.windows.iter().position(|w| w.id == fid);
+            let w = pos.map(|i| ws.windows.remove(i));
+            ws.focused = ws.windows.last().map(|x| x.id);
+            w
+        };
+        if let Some(mut w) = win {
+            w.minimized = false;
+            self.workspaces[target_ws].windows.retain(|x| x.id != w.id);
+            self.workspaces[target_ws].windows.push(w);
+            self.workspaces[target_ws].focused = Some(fid);
+            self.active_ws = target_ws;
+            self.push_toast(
+                "Moved Window",
+                format!("{} → Workspace {}", self.app_title(fid), target_ws + 1),
+                None,
+                None,
+            );
+        }
+    }
+
+    pub fn toggle_quick_tray(&mut self) {
+        self.quick_tray_open = !self.quick_tray_open;
+        if self.quick_tray_open {
+            self.audio_volume = crate::sysinfo::read_audio_volume();
+            self.launcher_open = false;
+            self.palette_open = false;
+            self.clipboard_open = false;
+            self.help_open = false;
+            self.project_open = false;
+            self.add_app_open = false;
+        }
+    }
+
+    pub fn all_palette_commands() -> &'static [(&'static str, &'static str, &'static str)] {
+        &[
+            ("Window", "Toggle True Fullscreen", "Alt+Z"),
+            ("Window", "Auto-Tile Workspace", "Alt+G"),
+            ("Window", "Snap Window Left Half", "Alt+Left"),
+            ("Window", "Snap Window Right Half", "Alt+Right"),
+            ("Window", "Cycle Open Windows", "Alt+Tab"),
+            ("Window", "Move Window to Workspace 1", "Alt+Shift+1"),
+            ("Window", "Move Window to Workspace 2", "Alt+Shift+2"),
+            ("Window", "Move Window to Workspace 3", "Alt+Shift+3"),
+            ("Window", "Move Window to Workspace 4", "Alt+Shift+4"),
+            ("App", "Open Applications Grid", "Ctrl+P"),
+            ("App", "Open Files (Yazi)", "Alt+F"),
+            ("App", "Open Terminal", "Alt+T"),
+            ("App", "Open Code Editor", "Alt+C"),
+            ("App", "Switch Code Editor (Helix/Neovim/Micro)", "Alt+Shift+C"),
+            ("App", "Open Git Workbench", "Alt+I"),
+            ("App", "Open Messages (TuiMessenger)", "Alt+D"),
+            ("App", "Open System Monitor", "Alt+M"),
+            ("App", "Open Notes", "Alt+N"),
+            ("App", "Open Dev & AI Store", "Alt+S"),
+            ("App", "Open Settings", "Alt+,"),
+            ("Tool", "Switch Project Directory", "Alt+P"),
+            ("Tool", "Keyboard Shortcuts Cheat Sheet", "Alt+H"),
+            ("Tool", "Clipboard History", "Alt+V"),
+            ("Tool", "Add Custom Dock App", ""),
+            ("Theme", "Theme: Graphite", ""),
+            ("Theme", "Theme: Nord", ""),
+            ("Theme", "Theme: Gruvbox", ""),
+            ("Theme", "Theme: Ink", ""),
+            ("Wallpaper", "Wallpaper: Contour (2x4 Braille)", ""),
+            ("Wallpaper", "Wallpaper: Starfield (2x4 Braille)", ""),
+            ("Wallpaper", "Wallpaper: Minimal (Dithered)", ""),
+            ("Wallpaper", "Wallpaper: Alpine (2x2 Quadrant)", ""),
+            ("Wallpaper", "Wallpaper: Skyline (2x2 Quadrant)", ""),
+            ("Wallpaper", "Wallpaper: Grid (2x2 Quadrant)", ""),
+        ]
+    }
+
+    pub fn filtered_palette_commands(&self) -> Vec<(usize, &'static str, &'static str, &'static str)> {
+        let q = self.palette_query.trim().to_lowercase();
+        Self::all_palette_commands()
+            .iter()
+            .enumerate()
+            .filter(|(_, (cat, lbl, hint))| {
+                q.is_empty()
+                    || cat.to_lowercase().contains(&q)
+                    || lbl.to_lowercase().contains(&q)
+                    || hint.to_lowercase().contains(&q)
+            })
+            .map(|(i, (c, l, h))| (i, *c, *l, *h))
+            .collect()
+    }
+
+    pub fn execute_palette_command(&mut self, idx: usize) {
+        self.palette_open = false;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        let desk = self.hits.desktop_area;
+        match idx {
+            0 => {
+                if let Some(f) = self.current_ws().focused {
+                    self.current_ws_mut().toggle_maximize(f);
+                }
+            }
+            1 => self.current_ws_mut().auto_tile(desk),
+            2 => self.snap_focused_window(true),
+            3 => self.snap_focused_window(false),
+            4 => self.cycle_window_focus(),
+            5 => self.move_focused_window_to_ws(0),
+            6 => self.move_focused_window_to_ws(1),
+            7 => self.move_focused_window_to_ws(2),
+            8 => self.move_focused_window_to_ws(3),
+            9 => {
+                self.launcher_open = true;
+                self.launcher_query.clear();
+                self.launcher_selected = 0;
+            }
+            10 => self.open_app(AppId::BuiltIn(BuiltInApp::Files)),
+            11 => self.open_app(AppId::BuiltIn(BuiltInApp::Terminal)),
+            12 => self.open_app(AppId::BuiltIn(BuiltInApp::Code)),
+            13 => {
+                self.code_picker_open = true;
+                self.open_app(AppId::BuiltIn(BuiltInApp::Code));
+            }
+            14 => self.open_app(AppId::BuiltIn(BuiltInApp::Git)),
+            15 => self.open_app(AppId::BuiltIn(BuiltInApp::Messages)),
+            16 => self.open_app(AppId::BuiltIn(BuiltInApp::Monitor)),
+            17 => self.open_app(AppId::BuiltIn(BuiltInApp::Notes)),
+            18 => self.open_app(AppId::BuiltIn(BuiltInApp::Store)),
+            19 => self.open_app(AppId::BuiltIn(BuiltInApp::Settings)),
+            20 => self.open_project_switcher(),
+            21 => self.help_open = true,
+            22 => {
+                self.clipboard_open = true;
+                self.clipboard_selected = 0;
+            }
+            23 => {
+                self.add_app_open = true;
+                self.add_app_name.clear();
+                self.add_app_cmd.clear();
+                self.add_app_field = 0;
+            }
+            24 => self.apply_theme_preset(ThemePreset::Graphite),
+            25 => self.apply_theme_preset(ThemePreset::Nord),
+            26 => self.apply_theme_preset(ThemePreset::Gruvbox),
+            27 => self.apply_theme_preset(ThemePreset::Ink),
+            28..=33 => {
+                let slugs = ["contour", "starfield", "minimal", "alpine", "skyline", "grid"];
+                let slug = slugs[idx - 28];
+                self.wallpaper = WallpaperKind::from_spec(slug, &self.custom_wallpapers);
+                self.config.general.wallpaper = slug.to_string();
+                if !self.config_save_protected
+                    && let Ok(p) = config_path()
+                {
+                    let _ = save_config(&p, &self.config);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn cycle_window_focus(&mut self) {
         let ws = self.current_ws_mut();
         let visible_ids: Vec<AppId> = ws.windows.iter().filter(|w| !w.minimized).map(|w| w.id).collect();
@@ -1908,8 +2090,35 @@ impl App {
             return;
         }
 
+        if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('k' | 'K')) {
+            self.palette_open = !self.palette_open;
+            self.palette_query.clear();
+            self.palette_selected = 0;
+            self.launcher_open = false;
+            self.quick_tray_open = false;
+            self.clipboard_open = false;
+            self.help_open = false;
+            self.project_open = false;
+            self.add_app_open = false;
+            return;
+        }
+
         if key.modifiers.contains(KeyModifiers::ALT) {
             match key.code {
+                KeyCode::Char(c @ ('!' | '@' | '#' | '$')) => {
+                    let target = match c {
+                        '!' => 0,
+                        '@' => 1,
+                        '#' => 2,
+                        _ => 3,
+                    };
+                    self.move_focused_window_to_ws(target);
+                    return;
+                }
+                KeyCode::Char(c @ '1'..='4') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                    self.move_focused_window_to_ws((c as u8 - b'1') as usize);
+                    return;
+                }
                 KeyCode::Char(c @ '1'..='4') => {
                     self.active_ws = (c as u8 - b'1') as usize;
                     self.launcher_open = false;
@@ -2017,6 +2226,46 @@ impl App {
             }
         }
 
+        if self.quick_tray_open {
+            if key.code == KeyCode::Esc {
+                self.quick_tray_open = false;
+            }
+            return;
+        }
+        if self.palette_open {
+            let items = self.filtered_palette_commands();
+            match key.code {
+                KeyCode::Esc => {
+                    self.palette_open = false;
+                    self.palette_query.clear();
+                }
+                KeyCode::Up => {
+                    self.palette_selected = self.palette_selected.saturating_sub(1);
+                }
+                KeyCode::Down if !items.is_empty() => {
+                    self.palette_selected = (self.palette_selected + 1).min(items.len() - 1);
+                }
+                KeyCode::Enter => {
+                    if let Some(&(cmd_idx, _, _, _)) = items.get(self.palette_selected) {
+                        self.execute_palette_command(cmd_idx);
+                    }
+                }
+                KeyCode::Backspace => {
+                    self.palette_query.pop();
+                    self.palette_selected = 0;
+                }
+                KeyCode::Char(c)
+                    if !c.is_control()
+                        && !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && self.palette_query.chars().count() < 96 =>
+                {
+                    self.palette_query.push(c);
+                    self.palette_selected = 0;
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.help_open {
             if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
                 self.help_open = false;
@@ -3145,6 +3394,81 @@ impl App {
             _ => {}
         }
 
+        if self.quick_tray_open {
+            if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+                for (r, delta) in self.hits.quick_tray_vol_btns.clone() {
+                    if rect_contains(r, col, row) {
+                        crate::sysinfo::adjust_audio_volume(delta);
+                        self.audio_volume = crate::sysinfo::read_audio_volume();
+                        return;
+                    }
+                }
+                for (r, preset) in self.hits.quick_tray_theme_btns.clone() {
+                    if rect_contains(r, col, row) {
+                        self.apply_theme_preset(preset);
+                        return;
+                    }
+                }
+                for (r, slug) in self.hits.quick_tray_wp_btns.clone() {
+                    if rect_contains(r, col, row) {
+                        self.wallpaper = WallpaperKind::from_spec(slug, &self.custom_wallpapers);
+                        self.config.general.wallpaper = slug.to_string();
+                        if !self.config_save_protected
+                            && let Ok(p) = config_path()
+                        {
+                            let _ = save_config(&p, &self.config);
+                        }
+                        return;
+                    }
+                }
+                for (r, act) in self.hits.quick_tray_action_btns.clone() {
+                    if rect_contains(r, col, row) {
+                        self.quick_tray_open = false;
+                        match act {
+                            "palette" => {
+                                self.palette_open = true;
+                                self.palette_query.clear();
+                                self.palette_selected = 0;
+                            }
+                            "settings" => self.open_app(AppId::BuiltIn(BuiltInApp::Settings)),
+                            _ => {}
+                        }
+                        return;
+                    }
+                }
+                if self.hits.quick_tray_modal.is_some_and(|m| !rect_contains(m, col, row)) {
+                    self.quick_tray_open = false;
+                }
+            }
+            return;
+        }
+        if self.palette_open {
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => {
+                    for (r, cmd_idx) in self.hits.palette_rows.clone() {
+                        if rect_contains(r, col, row) {
+                            self.execute_palette_command(cmd_idx);
+                            return;
+                        }
+                    }
+                    if self.hits.palette_modal.is_some_and(|m| !rect_contains(m, col, row)) {
+                        self.palette_open = false;
+                        self.palette_query.clear();
+                    }
+                }
+                MouseEventKind::ScrollDown => {
+                    let len = self.filtered_palette_commands().len();
+                    if len > 0 {
+                        self.palette_selected = (self.palette_selected + 1).min(len - 1);
+                    }
+                }
+                MouseEventKind::ScrollUp => {
+                    self.palette_selected = self.palette_selected.saturating_sub(1);
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.help_open {
             if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
                 self.help_open = false;
@@ -3279,6 +3603,12 @@ impl App {
             if let Some(rect) = self.hits.wallpaper_btn {
                 if rect_contains(rect, col, row) {
                     self.wallpaper = self.wallpaper.next(&self.custom_wallpapers);
+                    return;
+                }
+            }
+            if let Some(rect) = self.hits.quick_tray_btn {
+                if rect_contains(rect, col, row) {
+                    self.toggle_quick_tray();
                     return;
                 }
             }
