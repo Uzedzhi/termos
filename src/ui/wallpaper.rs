@@ -157,6 +157,25 @@ pub fn draw_pixel_wallpaper(
         return;
     }
 
+    // Native Kitty Graphics Protocol for custom PNG/JPG/WebP wallpapers on Kitty/Ghostty/WezTerm
+    if supports_kitty_graphics() {
+        if let WallpaperKind::Custom(path) = kind {
+            if try_emit_kitty_wallpaper(path, area) {
+                let buf = frame.buffer_mut();
+                for row in 0..h {
+                    for col in 0..w {
+                        if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                            cell.set_symbol(" ").set_style(Style::default().bg(Color::Reset));
+                        }
+                    }
+                }
+                return;
+            }
+        } else {
+            reset_kitty_wallpaper_cache_and_clear();
+        }
+    }
+
     // Ultra-crisp 2x4 Braille presets (8 subpixels per character cell)
     match kind {
         WallpaperKind::Contour => {
@@ -831,6 +850,138 @@ fn draw_braille_starfield(frame: &mut Frame, area: Rect, tick: u64) {
     }
 }
 
+
+/// Returns true if the host terminal supports Kitty Graphics Protocol with z=-1 layering.
+pub fn supports_kitty_graphics() -> bool {
+    if std::env::var_os("KITTY_WINDOW_ID").is_some() {
+        return true;
+    }
+    if let Ok(tp) = std::env::var("TERM_PROGRAM") {
+        let low = tp.to_ascii_lowercase();
+        if low.contains("ghostty") || low.contains("wezterm") {
+            return true;
+        }
+    }
+    if let Ok(term) = std::env::var("TERM")
+        && term.to_ascii_lowercase().contains("kitty")
+    {
+        return true;
+    }
+    false
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Encode raw PNG bytes into chunked Kitty Graphics Protocol APC sequences (z=-1 behind TUI text).
+pub fn encode_kitty_graphics_png(png_bytes: &[u8], cols: u16, rows: u16, origin_col: u16, origin_row: u16) -> String {
+    let b64 = base64_encode(png_bytes);
+    let mut out = String::with_capacity(b64.len() + 256);
+    // Save cursor, move to wallpaper origin (1-indexed), clear previous wallpaper id=77
+    out.push_str(&format!("\x1b[s\x1b[{};{}H\x1b_Ga=d,d=i,i=77,q=2\x1b\\", origin_row + 1, origin_col + 1));
+    let bytes = b64.as_bytes();
+    let chunk_size = 4096;
+    let total_chunks = bytes.len().div_ceil(chunk_size).max(1);
+    for (idx, chunk) in bytes.chunks(chunk_size).enumerate() {
+        let more = if idx + 1 < total_chunks { 1 } else { 0 };
+        let payload = std::str::from_utf8(chunk).unwrap_or("");
+        if idx == 0 {
+            out.push_str(&format!(
+                "\x1b_Ga=T,f=100,i=77,z=-1,q=2,c={cols},r={rows},m={more};{payload}\x1b\\"
+            ));
+        } else {
+            out.push_str(&format!("\x1b_Gm={more};{payload}\x1b\\"));
+        }
+    }
+    out.push_str("\x1b[u");
+    out
+}
+
+
+static KITTY_LAST: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, u16, u16)>>> =
+    std::sync::OnceLock::new();
+
+fn reset_kitty_wallpaper_cache_and_clear() {
+    let cell = KITTY_LAST.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut g) = cell.lock()
+        && g.take().is_some()
+    {
+        clear_kitty_graphics_wallpaper();
+    }
+}
+
+fn try_emit_kitty_wallpaper(path: &Path, area: Rect) -> bool {
+    let cell = KITTY_LAST.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(g) = cell.lock()
+        && let Some((ref last_p, lw, lh)) = *g
+        && last_p == path
+        && lw == area.width
+        && lh == area.height
+    {
+        return true;
+    }
+    let Ok(bytes) = crate::config::read_owned_regular_bytes_capped(path, MAX_WALLPAPER_BYTES) else {
+        return false;
+    };
+    let png_bytes = if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        bytes
+    } else if let Ok(img) = image::load_from_memory(&bytes) {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        if img.write_to(&mut cursor, image::ImageFormat::Png).is_ok() {
+            cursor.into_inner()
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    };
+    let seq = encode_kitty_graphics_png(&png_bytes, area.width, area.height, area.x, area.y);
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    if out.write_all(seq.as_bytes()).is_ok() && out.flush().is_ok() {
+        if let Ok(mut g) = cell.lock() {
+            *g = Some((path.to_path_buf(), area.width, area.height));
+        }
+        true
+    } else {
+        false
+    }
+}
+
+pub fn clear_kitty_graphics_wallpaper() {
+    if supports_kitty_graphics() {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = out.write_all(b"\x1b_Ga=d,d=i,i=77,q=2\x1b\\");
+        let _ = out.flush();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,5 +996,12 @@ mod tests {
         assert!(sym_tl == "▘" || sym_tl == "▟");
         let (sym_solid, _, _) = quadrant_cell(b, b, b, b);
         assert_eq!(sym_solid, " ");
+    }
+
+    #[test]
+    fn kitty_graphics_encoder_emits_valid_chunked_apc() {
+        let payload = encode_kitty_graphics_png(&[137, 80, 78, 71, 13, 10, 26, 10], 80, 24, 0, 1);
+        assert!(payload.contains("\x1b_Ga=T,f=100,i=77,z=-1,q=2,c=80,r=24,m=0;"));
+        assert!(payload.ends_with("\x1b[u"));
     }
 }
