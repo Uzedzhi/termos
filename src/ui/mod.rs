@@ -80,28 +80,40 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    let layout = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(8)])
-        .split(area);
+    let fullscreen_id = app.current_ws().focused.filter(|fid| {
+        app.current_ws()
+            .windows
+            .iter()
+            .any(|w| w.id == *fid && !w.minimized && w.maximized)
+    });
 
-    draw_top_bar(frame, app, layout[0]);
-    wallpaper::draw_pixel_wallpaper(
-        frame,
-        layout[1],
-        &app.wallpaper,
-        app.tick_count,
-        app.telemetry.cpu_total_pct,
-    );
+    if let Some(fid) = fullscreen_id {
+        app.hits.desktop_area = area;
+        draw_single_window(frame, app, fid, area, true, true);
+    } else {
+        let layout = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(8)])
+            .split(area);
 
-    let desk_and_dock = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(4)])
-        .split(layout[1]);
+        draw_top_bar(frame, app, layout[0]);
+        wallpaper::draw_pixel_wallpaper(
+            frame,
+            layout[1],
+            &app.wallpaper,
+            app.tick_count,
+            app.telemetry.cpu_total_pct,
+        );
 
-    app.hits.desktop_area = desk_and_dock[0];
-    draw_desktop_windows(frame, app, desk_and_dock[0]);
-    draw_bottom_dock(frame, app, desk_and_dock[1]);
+        let desk_and_dock = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(8), Constraint::Length(4)])
+            .split(layout[1]);
+
+        app.hits.desktop_area = desk_and_dock[0];
+        draw_desktop_windows(frame, app, desk_and_dock[0]);
+        draw_bottom_dock(frame, app, desk_and_dock[1]);
+    }
 
     toasts::draw_toasts(frame, app, area);
 
@@ -281,42 +293,53 @@ fn draw_desktop_windows(frame: &mut Frame, app: &mut App, area: Rect) {
         };
 
         let is_focused = focused_id == Some(id);
-        let title = app.app_window_title(id);
-        let mut chrome = theme::draw_os_window(frame, rect, &title, is_focused, maximized);
-        if id == AppId::BuiltIn(crate::app::BuiltInApp::Code) && chrome.titlebar_drag.width >= 20 {
-            let sw_lbl = if app.code_picker_open { " ✕ Picker " } else { " ⇄ Switch " };
-            let sw_w = sw_lbl.chars().count() as u16;
-            let sw_x = chrome.titlebar_drag.x + chrome.titlebar_drag.width.saturating_sub(sw_w + 1);
-            let sw_rect = Rect::new(sw_x, chrome.titlebar_drag.y, sw_w, 1);
-            let pal = theme::palette();
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    sw_lbl,
-                    if app.code_picker_open {
-                        Style::default().bg(pal.pill_bg).fg(pal.pill_fg).add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
-                    },
-                )),
-                sw_rect,
-            );
-            app.hits.code_switch_btn = Some(sw_rect);
-            chrome.titlebar_drag.width = chrome.titlebar_drag.width.saturating_sub(sw_w + 2);
-        }
-
-        app.hits.windows.push(WindowHit {
-            id: Some(id),
-            rect: chrome.frame,
-            inner: chrome.inner,
-            titlebar_drag: chrome.titlebar_drag,
-            min_btn: chrome.min_btn,
-            max_btn: chrome.max_btn,
-            close_btn: chrome.close_btn,
-            resize_handle: chrome.resize_handle,
-        });
-
-        windows::draw_app_content(frame, app, id, chrome.inner, is_focused);
+        draw_single_window(frame, app, id, rect, is_focused, maximized);
     }
+}
+
+fn draw_single_window(
+    frame: &mut Frame,
+    app: &mut App,
+    id: AppId,
+    rect: Rect,
+    is_focused: bool,
+    maximized: bool,
+) {
+    let title = app.app_window_title(id);
+    let mut chrome = theme::draw_os_window(frame, rect, &title, is_focused, maximized);
+    if id == AppId::BuiltIn(crate::app::BuiltInApp::Code) && chrome.titlebar_drag.width >= 20 {
+        let sw_lbl = if app.code_picker_open { " ✕ Picker " } else { " ⇄ Switch " };
+        let sw_w = sw_lbl.chars().count() as u16;
+        let sw_x = chrome.titlebar_drag.x + chrome.titlebar_drag.width.saturating_sub(sw_w + 1);
+        let sw_rect = Rect::new(sw_x, chrome.titlebar_drag.y, sw_w, 1);
+        let pal = theme::palette();
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                sw_lbl,
+                if app.code_picker_open {
+                    Style::default().bg(pal.pill_bg).fg(pal.pill_fg).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
+                },
+            )),
+            sw_rect,
+        );
+        app.hits.code_switch_btn = Some(sw_rect);
+        chrome.titlebar_drag.width = chrome.titlebar_drag.width.saturating_sub(sw_w + 2);
+    }
+
+    app.hits.windows.push(WindowHit {
+        id: Some(id),
+        rect: chrome.frame,
+        inner: chrome.inner,
+        titlebar_drag: chrome.titlebar_drag,
+        min_btn: chrome.min_btn,
+        max_btn: chrome.max_btn,
+        close_btn: chrome.close_btn,
+        resize_handle: chrome.resize_handle,
+    });
+
+    windows::draw_app_content(frame, app, id, chrome.inner, is_focused);
 }
 
 fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
