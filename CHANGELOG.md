@@ -2,6 +2,19 @@
 
 All notable changes to **TermOS** are documented in this file.
 
+## [0.3.0] - 2026-12-06
+
+### Added
+- **Command Palette (`Ctrl+K`)**: Instant searchable modal with 34 actions across themes, wallpapers, Code editor switching, window tiling/snapping/fullscreen/workspace moves, built-in apps, and modals.
+- **Move Focused Window Across Workspaces (`Alt+Shift+1`–`4`)**: Send the currently focused window directly to Workspaces 1–4 with live workspace switch and toast feedback.
+- **Clickable Quick Settings Tray**: Click the top-right status bar to open a compact popover with live audio volume/mute controls (`wpctl`/`pactl`), 1-click theme switching, 1-click wallpaper presets, and shortcuts to the Command Palette & Settings.
+- **True-Pixel Kitty Graphics Protocol Wallpapers**: Auto-detects Kitty, Ghostty, and WezTerm (`KITTY_WINDOW_ID`, `TERM_PROGRAM`, `TERM`) to render custom `.png`/`.jpg`/`.webp` wallpapers at native pixel resolution behind TUI windows (`z=-1`), clearing cleanly on switch or exit while keeping 2×2 Quadrant & 2×4 Braille rendering everywhere else.
+- **One-Line Installer (`install.sh`)**: POSIX `/bin/sh` installer (`curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh`) that downloads the matching prebuilt Linux/macOS binary into `~/.local/bin/termos` without `sudo`.
+
+### Fixed
+- **True Edge-to-Edge Fullscreen (`Alt+Z` / `Alt+Up`)**: Maximizing a window now hides the top status bar and bottom dock so the focused window fills 100% of the terminal viewport, restoring both bars cleanly when unmaximized.
+- **Rust 2024 Edition**: Migrated the codebase to Rust 2024 edition with zero Clippy warnings under `-D warnings`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added
