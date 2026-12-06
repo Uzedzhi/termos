@@ -202,6 +202,7 @@ fn run_doctor() -> Result<()> {
 }
 
 fn restore_terminal(mouse_enabled: bool) {
+    ui::wallpaper::clear_kitty_graphics_wallpaper();
     let _ = disable_raw_mode();
     let mut out = io::stdout();
     if mouse_enabled {
