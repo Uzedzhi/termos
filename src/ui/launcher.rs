@@ -277,10 +277,10 @@ pub fn draw_help_modal(frame: &mut Frame, app: &mut App, area: Rect) {
         ("Alt+I / Alt+M / Alt+N", "Open Git / System Monitor / Notes"),
         ("Alt+D / Alt+A", "Open Messages (TuiMessenger) / AI (Herdr)"),
         ("Alt+S / Alt+,", "Open Dev & AI Store / Settings"),
-        ("Alt+1..4 / Alt+Tab", "Switch workspace 1–4 / Cycle open windows"),
-        ("Alt+Left / Alt+Right", "Snap focused window to Left / Right half"),
-        ("Alt+Up / Alt+Z / Alt+G", "Maximize window / Auto-tile workspace"),
-        ("Alt+P / Ctrl+P", "Project Folder Switcher / App Launcher"),
+        ("Alt+1..4 / Alt+Shift+1..4", "Switch workspace / Move window to WS 1–4"),
+        ("Alt+Tab / Alt+Left/Right", "Cycle windows / Snap Left or Right half"),
+        ("Alt+Up / Alt+Z / Alt+G", "True Fullscreen / Auto-tile workspace"),
+        ("Ctrl+K / Ctrl+P / Alt+P", "Command Palette / App Grid / Projects"),
         ("Alt+B / Alt+V", "Cycle hi-res wallpaper / Clipboard history"),
         ("Store: Enter / r / u", "Install or Open / Update / Uninstall"),
         ("Yazi: Enter / t", "Open file in Code / Open folder in Terminal"),
@@ -438,4 +438,230 @@ pub fn draw_add_app_modal(frame: &mut Frame, app: &mut App, area: Rect) {
         )),
     ];
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+
+pub fn draw_command_palette(frame: &mut Frame, app: &mut App, area: Rect) {
+    let pal = crate::theme::palette();
+    let w = area.width.min(68);
+    let h = area.height.min(20);
+    if w < 30 || h < 8 {
+        return;
+    }
+    let modal = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    app.hits.palette_modal = Some(modal);
+    let r_sh = Rect::new(modal.x + modal.width, modal.y + 1, 1, modal.height).intersection(area);
+    let b_sh = Rect::new(modal.x + 1, modal.y + modal.height, modal.width, 1).intersection(area);
+    frame.render_widget(Clear, r_sh);
+    frame.render_widget(Clear, b_sh);
+    frame.render_widget(Block::default().style(Style::default().bg(theme::WIN_SHADOW)), r_sh);
+    frame.render_widget(Block::default().style(Style::default().bg(theme::WIN_SHADOW)), b_sh);
+
+    frame.render_widget(Clear, modal);
+    let blk = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(pal.border_active))
+        .title(Span::styled(
+            " ⌘ Command Palette (Ctrl+K) ",
+            Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
+        ))
+        .style(Style::default().bg(pal.win_bg));
+    let inner = blk.inner(modal);
+    frame.render_widget(blk, modal);
+
+    let q_clean = crate::notifications::sanitize_ipc_text(&app.palette_query);
+    let prompt = if q_clean.is_empty() {
+        " > Type a command (theme, wallpaper, editor, snap, app...)_".to_string()
+    } else {
+        format!(" > {q_clean}_")
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            prompt,
+            Style::default().bg(pal.win_alt).fg(pal.fg).add_modifier(Modifier::BOLD),
+        )),
+        Rect::new(inner.x, inner.y, inner.width, 1),
+    );
+
+    let items = app.filtered_palette_commands();
+    let max_rows = inner.height.saturating_sub(3) as usize;
+    let sel = app.palette_selected.min(items.len().saturating_sub(1));
+    let scroll = if max_rows > 0 && sel >= max_rows {
+        sel + 1 - max_rows
+    } else {
+        0
+    };
+    for (slot, (cmd_idx, cat, label, hint)) in items.iter().skip(scroll).take(max_rows).enumerate() {
+        let y = inner.y + 2 + slot as u16;
+        let r = Rect::new(inner.x, y, inner.width, 1);
+        app.hits.palette_rows.push((r, *cmd_idx));
+        let is_sel = scroll + slot == sel;
+        let bg = if is_sel { pal.tb_active_bg } else { pal.win_bg };
+        let fg = if is_sel { pal.fg } else { pal.fg_dim };
+        let hint_w = hint.chars().count() as u16;
+        let left_w = inner.width.saturating_sub(hint_w + 2);
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(if is_sel { " ▸ " } else { "   " }, Style::default().fg(pal.accent).bg(bg)),
+                Span::styled(format!("{:<10}", cat), Style::default().fg(pal.fg_muted).bg(bg)),
+                Span::styled(
+                    label.chars().take(left_w.saturating_sub(13) as usize).collect::<String>(),
+                    Style::default().fg(fg).bg(bg).add_modifier(if is_sel { Modifier::BOLD } else { Modifier::empty() }),
+                ),
+            ]))
+            .style(Style::default().bg(bg)),
+            Rect::new(r.x, r.y, left_w, 1),
+        );
+        if hint_w > 0 && inner.width > hint_w + 4 {
+            frame.render_widget(
+                Paragraph::new(Span::styled(*hint, Style::default().fg(pal.fg_muted).bg(bg))),
+                Rect::new(r.x + inner.width - hint_w - 1, r.y, hint_w + 1, 1),
+            );
+        }
+    }
+    if inner.height >= 2 {
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                " Enter / Click: run command   ↑↓: navigate   Esc: close",
+                Style::default().fg(pal.fg_muted),
+            )),
+            Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+        );
+    }
+}
+
+pub fn draw_quick_tray_popover(frame: &mut Frame, app: &mut App, area: Rect) {
+    let pal = crate::theme::palette();
+    let w = 44u16.min(area.width.saturating_sub(2));
+    let h = 14u16.min(area.height.saturating_sub(3));
+    if w < 26 || h < 10 {
+        return;
+    }
+    let modal = Rect::new(area.x + area.width.saturating_sub(w + 1), area.y + 1, w, h);
+    app.hits.quick_tray_modal = Some(modal);
+
+    let r_sh = Rect::new(modal.x + modal.width, modal.y + 1, 1, modal.height).intersection(area);
+    let b_sh = Rect::new(modal.x + 1, modal.y + modal.height, modal.width, 1).intersection(area);
+    frame.render_widget(Clear, r_sh);
+    frame.render_widget(Clear, b_sh);
+    frame.render_widget(Block::default().style(Style::default().bg(theme::WIN_SHADOW)), r_sh);
+    frame.render_widget(Block::default().style(Style::default().bg(theme::WIN_SHADOW)), b_sh);
+
+    frame.render_widget(Clear, modal);
+    let blk = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(pal.border_active))
+        .title(Span::styled(
+            " Quick Settings ",
+            Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
+        ))
+        .style(Style::default().bg(pal.win_bg));
+    let inner = blk.inner(modal);
+    frame.render_widget(blk, modal);
+
+    // Row 0: Volume controls
+    let vol_text = match app.audio_volume {
+        Some((pct, true)) => format!(" Audio  Muted ({pct}%)"),
+        Some((pct, false)) => format!(" Audio  {pct}%"),
+        None => " Audio  N/A".to_string(),
+    };
+    frame.render_widget(
+        Paragraph::new(Span::styled(vol_text, Style::default().fg(pal.fg))),
+        Rect::new(inner.x, inner.y, inner.width.saturating_sub(17), 1),
+    );
+    let mut vx = inner.x + inner.width.saturating_sub(16);
+    for (lbl, delta) in [(" - ", -5i8), (" Mute ", 0i8), (" + ", 5i8)] {
+        let bw = lbl.chars().count() as u16;
+        let r = Rect::new(vx, inner.y, bw, 1);
+        app.hits.quick_tray_vol_btns.push((r, delta));
+        frame.render_widget(
+            Paragraph::new(Span::styled(lbl, Style::default().bg(pal.keycap_bg).fg(pal.fg))),
+            r,
+        );
+        vx += bw + 1;
+    }
+
+    // Row 2-3: Quick Themes
+    frame.render_widget(
+        Paragraph::new(Span::styled(" Theme", Style::default().fg(pal.fg_muted))),
+        Rect::new(inner.x, inner.y + 2, inner.width, 1),
+    );
+    let active_theme = theme::current_preset();
+    let mut tx = inner.x + 1;
+    for preset in theme::ThemePreset::ALL {
+        let lbl = format!(" {} ", preset.name());
+        let bw = lbl.chars().count() as u16;
+        if tx + bw > inner.x + inner.width {
+            break;
+        }
+        let r = Rect::new(tx, inner.y + 3, bw, 1);
+        app.hits.quick_tray_theme_btns.push((r, preset));
+        let st = if preset == active_theme {
+            Style::default().bg(pal.pill_bg).fg(pal.pill_fg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
+        };
+        frame.render_widget(Paragraph::new(Span::styled(lbl, st)), r);
+        tx += bw + 1;
+    }
+
+    // Row 5-7: Quick Wallpapers
+    frame.render_widget(
+        Paragraph::new(Span::styled(" Wallpaper", Style::default().fg(pal.fg_muted))),
+        Rect::new(inner.x, inner.y + 5, inner.width, 1),
+    );
+    let active_wp = app.wallpaper.id_string().to_lowercase();
+    let wps = [
+        ("contour", " Contour "),
+        ("starfield", " Starfield "),
+        ("minimal", " Minimal "),
+        ("alpine", " Alpine "),
+        ("skyline", " Skyline "),
+        ("grid", " Grid "),
+    ];
+    let mut wx = inner.x + 1;
+    let mut wy = inner.y + 6;
+    for (slug, lbl) in wps {
+        let bw = lbl.chars().count() as u16;
+        if wx > inner.x + 1 && wx + bw > inner.x + inner.width {
+            wx = inner.x + 1;
+            wy += 1;
+        }
+        if wy >= inner.y + inner.height.saturating_sub(2) {
+            break;
+        }
+        let r = Rect::new(wx, wy, bw, 1);
+        app.hits.quick_tray_wp_btns.push((r, slug));
+        let st = if active_wp == slug {
+            Style::default().bg(pal.pill_bg).fg(pal.pill_fg).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
+        };
+        frame.render_widget(Paragraph::new(Span::styled(lbl, st)), r);
+        wx += bw + 1;
+    }
+
+    // Bottom row: Quick actions
+    let ay = inner.y + inner.height.saturating_sub(1);
+    let mut ax = inner.x + 1;
+    for (id, lbl) in [("palette", " ⌘ Palette (Ctrl+K) "), ("settings", " ⚙ Settings ")] {
+        let bw = lbl.chars().count() as u16;
+        if ax + bw > inner.x + inner.width {
+            break;
+        }
+        let r = Rect::new(ax, ay, bw, 1);
+        app.hits.quick_tray_action_btns.push((r, id));
+        frame.render_widget(
+            Paragraph::new(Span::styled(lbl, Style::default().bg(pal.tb_active_bg).fg(pal.fg))),
+            r,
+        );
+        ax += bw + 2;
+    }
 }
