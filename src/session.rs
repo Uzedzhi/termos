@@ -87,6 +87,7 @@ pub fn resolve_app_by_name(app: &App, name: &str) -> Option<AppId> {
         "git" | "lazygit" | "gitui" => Some(AppId::BuiltIn(BuiltInApp::Git)),
         "monitor" => Some(AppId::BuiltIn(BuiltInApp::Monitor)),
         "notes" => Some(AppId::BuiltIn(BuiltInApp::Notes)),
+        "messages" | "tuimessenger" | "chat" => Some(AppId::BuiltIn(BuiltInApp::Messages)),
         "ai" | "herdr" => Some(AppId::BuiltIn(BuiltInApp::Ai)),
         "store" => Some(AppId::BuiltIn(BuiltInApp::Store)),
         "settings" => Some(AppId::BuiltIn(BuiltInApp::Settings)),

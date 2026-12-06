@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/wolferd-wolf/termos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolferd-wolf/termos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=151924" alt="CI" /></a>
-  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.1.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.1.0" /></a>
+  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.2.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.2.0" /></a>
   <img src="https://img.shields.io/badge/rust-2021-eceff4?style=flat-square&labelColor=151924" alt="Rust 2021" />
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-88c0d0?style=flat-square&labelColor=151924" alt="Linux & macOS" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-81a1c1?style=flat-square&labelColor=151924" alt="Apache-2.0 License" />
@@ -23,6 +23,8 @@ It brings floating & tiled windows, 4 virtual workspaces, hi-res Unicode wallpap
 - **Files (Yazi) ↔ Code ↔ Terminal Flow** — Uses [Yazi](https://yazi-rs.github.io/) for file management. Press `Enter` on a file in Yazi to open it in your chosen Code editor, or press `t` on a folder to open a fresh Terminal tab directly in that directory.
 - **Switchable Code Editors** — Choose between **Helix (`hx`)**, **Neovim (`nvim`)**, and **Micro (`micro`)** on first launch, and switch live at any time via `Alt+Shift+C`, the **`⇄ Switch`** titlebar button, Settings (`Alt+,`), or the Store.
 - **Built-in Dev & AI Store (`Alt+S`)** — Install, update (`r`), pin, and uninstall (`u`/`x`) 42 curated TUI apps, AI agents, languages, DevOps tools, and one-click Dev Packs (`Web Stack Pack`, `Systems Pack`, `Python AI Pack`, `AI Agents Pack`) with portable installers and an **Installed** filter tab.
+- **Built-in Messages (`Alt+D`)** — Integrated [TuiMessenger](https://github.com/whyyor/tuimessenger) support for WhatsApp, Telegram, Slack, Signal, Instagram, and Messenger in one local terminal app.
+- **Windows/macOS-Style App Grid (`⊞ Apps` / `Ctrl+P`)** — Clean 3-column card grid of all built-in and installed Store apps with live search and clickable **`★ Dock`** / **`☆ Pin`** toggles so you control exactly which apps appear on the bottom dock.
 - **Native Built-in Apps** — Multi-tab & split **Terminal** (`Alt+T`), visual **Git Workbench** (`Alt+I`), **System Monitor** with CPU/RAM/ports/process management (`Alt+M`), persistent Markdown **Notes** (`Alt+N`), and **Herdr AI** workspace (`Alt+A`).
 - **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, and clock.
 - **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Launcher (`Ctrl+P`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
@@ -53,7 +55,7 @@ termos
 Download the latest release archive from the **Releases** page:
 
 ```bash
-tar -xzf termos-v0.1.0-linux-x86_64.tar.gz
+tar -xzf termos-v0.2.0-linux-x86_64.tar.gz
 ./termos
 ```
 

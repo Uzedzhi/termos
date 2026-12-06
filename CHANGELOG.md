@@ -2,6 +2,13 @@
 
 All notable changes to **TermOS** are documented in this file.
 
+## [0.2.0] - 2026-12-06
+
+### Added
+- **Built-in Messages (`Alt+D`)**: Integrated [TuiMessenger](https://github.com/whyyor/tuimessenger) (`tuimessenger tui`) for WhatsApp, Telegram, Slack, Signal, Instagram, and Messenger, with an install card and 1-click Store installer.
+- **3-Column App Grid Drawer (`⊞ Apps` / `Ctrl+P`)**: Replaced the horizontal text launcher with a Windows/macOS-style rounded card grid showing all built-in and installed Store apps with icons, status dots, shortcuts, 2D arrow-key navigation, and live search.
+- **Customizable Bottom Dock**: Click **`★ Dock`** / **`☆ Pin`** (or press `Tab`) on any app card in the App Grid to choose exactly which apps appear on the bottom dock (persisted to `config.toml`), keeping the dock compact by default.
+
 ## [0.1.0] - 2026-12-05
 
 Initial public release of **TermOS**.

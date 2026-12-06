@@ -28,6 +28,8 @@ pub struct GeneralConfig {
     pub git_client: Option<String>,
     #[serde(default)]
     pub code_editor: Option<String>,
+    #[serde(default)]
+    pub pinned_builtins: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,6 +68,7 @@ impl Default for GeneralConfig {
             wallpaper: default_wallpaper(),
             git_client: None,
             code_editor: None,
+            pinned_builtins: None,
         }
     }
 }
@@ -93,6 +96,7 @@ impl Default for TermosConfig {
                 wallpaper: default_wallpaper(),
                 git_client: None,
                 code_editor: None,
+                pinned_builtins: None,
             },
             theme: ThemeConfig {
                 name: "monochrome-graphite".to_string(),

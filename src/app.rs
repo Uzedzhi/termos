@@ -27,6 +27,7 @@ pub enum BuiltInApp {
     Terminal,
     Code,
     Git,
+    Messages,
     Ai,
     Monitor,
     Notes,
@@ -35,17 +36,49 @@ pub enum BuiltInApp {
 }
 
 impl BuiltInApp {
-    pub const ALL: [BuiltInApp; 9] = [
+    pub const ALL: [BuiltInApp; 10] = [
         BuiltInApp::Files,
         BuiltInApp::Terminal,
         BuiltInApp::Code,
         BuiltInApp::Git,
+        BuiltInApp::Messages,
         BuiltInApp::Ai,
         BuiltInApp::Monitor,
         BuiltInApp::Notes,
         BuiltInApp::Store,
         BuiltInApp::Settings,
     ];
+
+    pub const DEFAULT_DOCK: [&'static str; 7] = [
+        "files",
+        "terminal",
+        "code",
+        "git",
+        "messages",
+        "store",
+        "settings",
+    ];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            BuiltInApp::Files => "files",
+            BuiltInApp::Terminal => "terminal",
+            BuiltInApp::Code => "code",
+            BuiltInApp::Git => "git",
+            BuiltInApp::Messages => "messages",
+            BuiltInApp::Ai => "ai",
+            BuiltInApp::Monitor => "monitor",
+            BuiltInApp::Notes => "notes",
+            BuiltInApp::Store => "store",
+            BuiltInApp::Settings => "settings",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LauncherEntry {
+    App(AppId),
+    StoreInstalled(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -283,7 +316,8 @@ pub struct HitRegions {
     pub dock_apps: Vec<(Rect, AppId)>,
     pub dock_launcher: Option<Rect>,
     pub launcher_modal: Option<Rect>,
-    pub launcher_rows: Vec<(Rect, AppId)>,
+    pub launcher_rows: Vec<(Rect, LauncherEntry)>,
+    pub launcher_pin_btns: Vec<(Rect, LauncherEntry)>,
     pub monitor_rows: Vec<(Rect, usize)>,
     pub store_rows: Vec<(Rect, usize)>,
     pub store_action_btns: Vec<(Rect, usize)>,
@@ -312,6 +346,7 @@ pub struct HitRegions {
     pub settings_editor_btns: Vec<(Rect, &'static str)>,
     pub ai_install_btn: Option<Rect>,
     pub files_install_btn: Option<Rect>,
+    pub messages_install_btn: Option<Rect>,
     pub code_picker_btns: Vec<(Rect, &'static str)>,
     pub code_switch_btn: Option<Rect>,
     pub term_tabs: Vec<(Rect, usize)>,
@@ -345,6 +380,7 @@ pub struct App {
     pub launcher_open: bool,
     pub launcher_query: String,
     pub launcher_selected: usize,
+    pub launcher_cols: usize,
 
     pub clipboard_open: bool,
     pub clipboard_history: Vec<String>,
@@ -448,6 +484,7 @@ impl App {
             launcher_open: false,
             launcher_query: String::new(),
             launcher_selected: 0,
+            launcher_cols: 3,
             clipboard_open: false,
             clipboard_history: vec![
                 "cargo test && cargo clippy -- -D warnings".to_string(),
@@ -583,6 +620,7 @@ impl App {
             AppId::BuiltIn(BuiltInApp::Git) => "Git".to_string(),
             AppId::BuiltIn(BuiltInApp::Monitor) => "Monitor".to_string(),
             AppId::BuiltIn(BuiltInApp::Notes) => "Notes".to_string(),
+            AppId::BuiltIn(BuiltInApp::Messages) => "Messages".to_string(),
             AppId::BuiltIn(BuiltInApp::Ai) => "AI".to_string(),
             AppId::BuiltIn(BuiltInApp::Store) => "Store".to_string(),
             AppId::BuiltIn(BuiltInApp::Settings) => "Settings".to_string(),
@@ -606,6 +644,7 @@ impl App {
             },
             AppId::BuiltIn(BuiltInApp::Git) => format!("Git — {} ({})", self.git.repo_name, self.git.branch),
             AppId::BuiltIn(BuiltInApp::Monitor) => "System Monitor".to_string(),
+            AppId::BuiltIn(BuiltInApp::Messages) => "Messages — TuiMessenger".to_string(),
             AppId::BuiltIn(BuiltInApp::Ai) => "AI Workspace — Herdr".to_string(),
             AppId::BuiltIn(BuiltInApp::Store) => "App Store — TUI Packages".to_string(),
             AppId::BuiltIn(BuiltInApp::Settings) => "Settings — Theme & Desktop".to_string(),
@@ -639,6 +678,7 @@ impl App {
             AppId::BuiltIn(BuiltInApp::Git) => "Native visual Git workbench (graph, diffs, staging, branches)".to_string(),
             AppId::BuiltIn(BuiltInApp::Monitor) => "Live CPU, memory, and processes".to_string(),
             AppId::BuiltIn(BuiltInApp::Notes) => "Persistent markdown scratchpad".to_string(),
+            AppId::BuiltIn(BuiltInApp::Messages) => "WhatsApp, Telegram, Slack, Signal & IG".to_string(),
             AppId::BuiltIn(BuiltInApp::Ai) => "Multi-agent AI workspace powered by Herdr".to_string(),
             AppId::BuiltIn(BuiltInApp::Store) => "Browse, install, and pin TUI apps".to_string(),
             AppId::BuiltIn(BuiltInApp::Settings) => "Themes, wallpapers & workspace preferences".to_string(),
@@ -664,6 +704,7 @@ impl App {
             AppId::BuiltIn(BuiltInApp::Git) => "Alt+I",
             AppId::BuiltIn(BuiltInApp::Monitor) => "Alt+M",
             AppId::BuiltIn(BuiltInApp::Notes) => "Alt+N",
+            AppId::BuiltIn(BuiltInApp::Messages) => "Alt+D",
             AppId::BuiltIn(BuiltInApp::Ai) => "Alt+A",
             AppId::BuiltIn(BuiltInApp::Store) => "Alt+S",
             AppId::BuiltIn(BuiltInApp::Settings) => "Alt+,",
@@ -671,11 +712,27 @@ impl App {
         }
     }
 
+    pub fn is_builtin_pinned(&self, b: BuiltInApp) -> bool {
+        match &self.config.general.pinned_builtins {
+            Some(list) => list.iter().any(|s| s.eq_ignore_ascii_case(b.slug())),
+            None => BuiltInApp::DEFAULT_DOCK.contains(&b.slug()),
+        }
+    }
+
     pub fn dock_apps(&self) -> Vec<AppId> {
-        let mut out: Vec<AppId> = BuiltInApp::ALL.into_iter().map(AppId::BuiltIn).collect();
+        let mut out: Vec<AppId> = Vec::new();
+        for b in BuiltInApp::ALL {
+            let id = AppId::BuiltIn(b);
+            let is_open = self.current_ws().windows.iter().any(|w| w.id == id);
+            if self.is_builtin_pinned(b) || is_open {
+                out.push(id);
+            }
+        }
         for (idx, cfg) in self.custom_apps.iter().enumerate() {
-            if cfg.pinned {
-                out.push(AppId::Custom(idx));
+            let id = AppId::Custom(idx);
+            let is_open = self.current_ws().windows.iter().any(|w| w.id == id);
+            if cfg.pinned || is_open {
+                out.push(id);
             }
         }
         out
@@ -687,6 +744,144 @@ impl App {
             out.push(AppId::Custom(idx));
         }
         out
+    }
+
+    pub fn filtered_launcher_entries(&self) -> Vec<LauncherEntry> {
+        let q = self.launcher_query.trim().to_lowercase();
+        let mut out: Vec<LauncherEntry> = Vec::new();
+        for id in self.all_apps() {
+            if q.is_empty()
+                || self.app_title(id).to_lowercase().contains(&q)
+                || self.app_description(id).to_lowercase().contains(&q)
+            {
+                out.push(LauncherEntry::App(id));
+            }
+        }
+        // Also surface every installed Store TUI app not already represented as a built-in or custom app
+        for (idx, entry) in STORE_CATALOG.iter().enumerate() {
+            if entry.kind != EntryKind::TuiApp || !entry.is_installed() {
+                continue;
+            }
+            if matches!(entry.binary, "yazi" | "hx" | "nvim" | "micro" | "herdr" | "tuimessenger") {
+                continue;
+            }
+            if self.custom_apps.iter().any(|c| c.command == entry.binary) {
+                continue;
+            }
+            if q.is_empty()
+                || entry.name.to_lowercase().contains(&q)
+                || entry.binary.to_lowercase().contains(&q)
+                || entry.description.to_lowercase().contains(&q)
+            {
+                out.push(LauncherEntry::StoreInstalled(idx));
+            }
+        }
+        out
+    }
+
+    pub fn is_launcher_entry_pinned(&self, entry: LauncherEntry) -> bool {
+        match entry {
+            LauncherEntry::App(AppId::BuiltIn(b)) => self.is_builtin_pinned(b),
+            LauncherEntry::App(AppId::Custom(i)) => self.custom_apps.get(i).is_some_and(|c| c.pinned),
+            LauncherEntry::StoreInstalled(_) => false,
+        }
+    }
+
+    pub fn is_launcher_entry_ready(&self, entry: LauncherEntry) -> bool {
+        match entry {
+            LauncherEntry::App(AppId::BuiltIn(BuiltInApp::Files)) => is_installed("yazi"),
+            LauncherEntry::App(AppId::BuiltIn(BuiltInApp::Code)) => {
+                is_installed("hx") || is_installed("nvim") || is_installed("micro")
+            }
+            LauncherEntry::App(AppId::BuiltIn(BuiltInApp::Messages)) => is_installed("tuimessenger"),
+            LauncherEntry::App(AppId::BuiltIn(BuiltInApp::Ai)) => is_installed("herdr"),
+            LauncherEntry::App(AppId::BuiltIn(_)) => true,
+            LauncherEntry::App(AppId::Custom(i)) => {
+                self.custom_apps.get(i).is_some_and(|c| is_installed(&c.command))
+            }
+            LauncherEntry::StoreInstalled(_) => true,
+        }
+    }
+
+    pub fn launcher_entry_meta(&self, entry: LauncherEntry) -> (&'static str, String, String, &'static str) {
+        match entry {
+            LauncherEntry::App(AppId::BuiltIn(b)) => {
+                let icon = match b {
+                    BuiltInApp::Files => "▤",
+                    BuiltInApp::Terminal => "▸",
+                    BuiltInApp::Code => "⌘",
+                    BuiltInApp::Git => "⌥",
+                    BuiltInApp::Messages => "✉",
+                    BuiltInApp::Ai => "◈",
+                    BuiltInApp::Monitor => "∿",
+                    BuiltInApp::Notes => "✎",
+                    BuiltInApp::Store => "⊞",
+                    BuiltInApp::Settings => "⚙",
+                };
+                let id = AppId::BuiltIn(b);
+                (icon, self.app_title(id), self.app_description(id), self.app_shortcut(id))
+            }
+            LauncherEntry::App(AppId::Custom(i)) => {
+                let id = AppId::Custom(i);
+                ("◎", self.app_title(id), self.app_description(id), "")
+            }
+            LauncherEntry::StoreInstalled(cat_idx) => {
+                let e = &STORE_CATALOG[cat_idx];
+                ("◎", e.name.to_string(), e.description.to_string(), "Store")
+            }
+        }
+    }
+
+    pub fn toggle_launcher_entry_pin(&mut self, entry: LauncherEntry) {
+        match entry {
+            LauncherEntry::App(AppId::BuiltIn(b)) => {
+                let mut list = self.config.general.pinned_builtins.clone().unwrap_or_else(|| {
+                    BuiltInApp::DEFAULT_DOCK.iter().map(|s| s.to_string()).collect()
+                });
+                let slug = b.slug();
+                if let Some(pos) = list.iter().position(|s| s.eq_ignore_ascii_case(slug)) {
+                    list.remove(pos);
+                    self.push_toast(self.app_title(AppId::BuiltIn(b)), "Removed from dock", None, None);
+                } else {
+                    list.push(slug.to_string());
+                    self.push_toast(self.app_title(AppId::BuiltIn(b)), "Pinned to dock", None, None);
+                }
+                self.config.general.pinned_builtins = Some(list);
+                if !self.config_save_protected {
+                    if let Ok(p) = config_path() {
+                        let _ = save_config(&p, &self.config);
+                    }
+                }
+            }
+            LauncherEntry::App(AppId::Custom(i)) => {
+                if let Some(cfg) = self.custom_apps.get_mut(i) {
+                    cfg.pinned = !cfg.pinned;
+                    let state = if cfg.pinned { "Pinned to dock" } else { "Removed from dock" };
+                    let name = cfg.name.clone();
+                    self.config.apps = self.custom_apps.clone();
+                    self.config.sanitize();
+                    self.custom_apps = self.config.apps.clone();
+                    if !self.config_save_protected {
+                        if let Ok(p) = config_path() {
+                            let _ = save_config(&p, &self.config);
+                        }
+                    }
+                    self.push_toast(name, state, None, None);
+                }
+            }
+            LauncherEntry::StoreInstalled(cat_idx) => {
+                self.trigger_store_action(cat_idx);
+            }
+        }
+    }
+
+    pub fn launch_launcher_entry(&mut self, entry: LauncherEntry) {
+        self.launcher_open = false;
+        self.launcher_query.clear();
+        match entry {
+            LauncherEntry::App(id) => self.open_app(id),
+            LauncherEntry::StoreInstalled(cat_idx) => self.open_store_app(cat_idx),
+        }
     }
 
     pub fn current_ws(&self) -> &Workspace {
@@ -772,6 +967,17 @@ impl App {
             AppId::BuiltIn(BuiltInApp::Git) => {
                 let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
                 self.git.refresh(&cwd);
+            }
+            AppId::BuiltIn(BuiltInApp::Messages) => {
+                if let Some(bin) = find_bin(&["tuimessenger"]) {
+                    if let Ok(pty) = PtyTerminal::spawn(&bin, &["tui"], &[], 110, 30, None) {
+                        self.ptys.insert(id, pty);
+                    } else {
+                        self.pty_spawn_failed.insert(id);
+                    }
+                } else {
+                    self.pty_spawn_failed.insert(id);
+                }
             }
             AppId::BuiltIn(BuiltInApp::Ai) => {
                 if let Some(herdr) = find_bin(&["herdr"]) {
@@ -979,6 +1185,8 @@ impl App {
                                     self.pty_spawn_failed.remove(&AppId::BuiltIn(BuiltInApp::Code));
                                 } else if entry.binary == "herdr" {
                                     self.pty_spawn_failed.remove(&AppId::BuiltIn(BuiltInApp::Ai));
+                                } else if entry.binary == "tuimessenger" {
+                                    self.pty_spawn_failed.remove(&AppId::BuiltIn(BuiltInApp::Messages));
                                 }
                                 self.push_toast(
                                     format!("Installed {}", entry.name),
@@ -1206,7 +1414,7 @@ impl App {
                 self.open_store_app(idx);
                 return;
             }
-            if matches!(entry.binary, "yazi" | "hx" | "nvim" | "micro" | "herdr") {
+            if matches!(entry.binary, "yazi" | "hx" | "nvim" | "micro" | "herdr" | "tuimessenger") {
                 self.push_toast(entry.name, "Built-in dock app (switch Code via Alt+Shift+C)", None, None);
                 return;
             }
@@ -1620,6 +1828,7 @@ impl App {
         if let Some(built_in) = match entry.binary {
             "yazi" => Some(AppId::BuiltIn(BuiltInApp::Files)),
             "herdr" => Some(AppId::BuiltIn(BuiltInApp::Ai)),
+            "tuimessenger" => Some(AppId::BuiltIn(BuiltInApp::Messages)),
             _ => None,
         } {
             self.open_app(built_in);
@@ -1681,19 +1890,6 @@ impl App {
         }
     }
 
-    pub fn filtered_apps(&self) -> Vec<AppId> {
-        let q = self.launcher_query.trim().to_lowercase();
-        let all = self.all_apps();
-        if q.is_empty() {
-            return all;
-        }
-        all.into_iter()
-            .filter(|&id| {
-                self.app_title(id).to_lowercase().contains(&q)
-                    || self.app_description(id).to_lowercase().contains(&q)
-            })
-            .collect()
-    }
 
     pub fn handle_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
@@ -1783,12 +1979,13 @@ impl App {
                     self.open_app(AppId::BuiltIn(BuiltInApp::Code));
                     return;
                 }
-                KeyCode::Char(shortcut @ ('f' | 'F' | 't' | 'T' | 'c' | 'C' | 'i' | 'I' | 'm' | 'M' | 'n' | 'N' | 's' | 'S' | 'a' | 'A' | ',')) => {
+                KeyCode::Char(shortcut @ ('f' | 'F' | 't' | 'T' | 'c' | 'C' | 'i' | 'I' | 'd' | 'D' | 'm' | 'M' | 'n' | 'N' | 's' | 'S' | 'a' | 'A' | ',')) => {
                     let target = match shortcut {
                         'f' | 'F' => BuiltInApp::Files,
                         't' | 'T' => BuiltInApp::Terminal,
                         'c' | 'C' => BuiltInApp::Code,
                         'i' | 'I' => BuiltInApp::Git,
+                        'd' | 'D' => BuiltInApp::Messages,
                         'm' | 'M' => BuiltInApp::Monitor,
                         'n' | 'N' => BuiltInApp::Notes,
                         's' | 'S' => BuiltInApp::Store,
@@ -1940,6 +2137,13 @@ impl App {
             AppId::BuiltIn(BuiltInApp::Files) if !self.ptys.contains_key(&AppId::BuiltIn(BuiltInApp::Files)) => {
                 if key.code == KeyCode::Enter {
                     if let Some(idx) = STORE_CATALOG.iter().position(|e| e.binary == "yazi") {
+                        self.focus_store_item_and_trigger(idx);
+                    }
+                }
+            }
+            AppId::BuiltIn(BuiltInApp::Messages) if !self.ptys.contains_key(&AppId::BuiltIn(BuiltInApp::Messages)) => {
+                if key.code == KeyCode::Enter {
+                    if let Some(idx) = STORE_CATALOG.iter().position(|e| e.binary == "tuimessenger") {
                         self.focus_store_item_and_trigger(idx);
                     }
                 }
@@ -2167,23 +2371,33 @@ impl App {
     }
 
     fn handle_launcher_key(&mut self, key: KeyEvent) {
-        let apps = self.filtered_apps();
+        let entries = self.filtered_launcher_entries();
+        let cols = self.launcher_cols.max(1);
         match key.code {
             KeyCode::Esc => {
                 self.launcher_open = false;
                 self.launcher_query.clear();
             }
-            KeyCode::Up => {
+            KeyCode::Left => {
                 self.launcher_selected = self.launcher_selected.saturating_sub(1);
             }
-            KeyCode::Down if !apps.is_empty() => {
-                self.launcher_selected = (self.launcher_selected + 1).min(apps.len() - 1);
+            KeyCode::Right if !entries.is_empty() => {
+                self.launcher_selected = (self.launcher_selected + 1).min(entries.len() - 1);
+            }
+            KeyCode::Up => {
+                self.launcher_selected = self.launcher_selected.saturating_sub(cols);
+            }
+            KeyCode::Down if !entries.is_empty() => {
+                self.launcher_selected = (self.launcher_selected + cols).min(entries.len() - 1);
+            }
+            KeyCode::Tab => {
+                if let Some(&entry) = entries.get(self.launcher_selected) {
+                    self.toggle_launcher_entry_pin(entry);
+                }
             }
             KeyCode::Enter => {
-                if let Some(&id) = apps.get(self.launcher_selected) {
-                    self.open_app(id);
-                    self.launcher_open = false;
-                    self.launcher_query.clear();
+                if let Some(&entry) = entries.get(self.launcher_selected) {
+                    self.launch_launcher_entry(entry);
                 }
             }
             KeyCode::Backspace => {
@@ -2994,12 +3208,17 @@ impl App {
         if self.launcher_open {
             match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => {
-                    let rows = self.hits.launcher_rows.clone();
-                    for (rect, id) in rows {
+                    let pins = self.hits.launcher_pin_btns.clone();
+                    for (rect, entry) in pins {
                         if rect_contains(rect, col, row) {
-                            self.open_app(id);
-                            self.launcher_open = false;
-                            self.launcher_query.clear();
+                            self.toggle_launcher_entry_pin(entry);
+                            return;
+                        }
+                    }
+                    let cards = self.hits.launcher_rows.clone();
+                    for (rect, entry) in cards {
+                        if rect_contains(rect, col, row) {
+                            self.launch_launcher_entry(entry);
                             return;
                         }
                     }
@@ -3009,17 +3228,19 @@ impl App {
                         .is_some_and(|m| rect_contains(m, col, row))
                     {
                         self.launcher_open = false;
+                        self.launcher_query.clear();
                     }
-                    self.launcher_query.clear();
                 }
                 MouseEventKind::ScrollDown => {
-                    let len = self.filtered_apps().len();
+                    let len = self.filtered_launcher_entries().len();
+                    let cols = self.launcher_cols.max(1);
                     if len > 0 {
-                        self.launcher_selected = (self.launcher_selected + 1).min(len - 1);
+                        self.launcher_selected = (self.launcher_selected + cols).min(len - 1);
                     }
                 }
                 MouseEventKind::ScrollUp => {
-                    self.launcher_selected = self.launcher_selected.saturating_sub(1);
+                    let cols = self.launcher_cols.max(1);
+                    self.launcher_selected = self.launcher_selected.saturating_sub(cols);
                 }
                 _ => {}
             }
@@ -3439,6 +3660,18 @@ impl App {
                             for (r, bin) in self.hits.code_picker_btns.clone() {
                                 if rect_contains(r, col, row) {
                                     self.select_code_editor(bin);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    AppId::BuiltIn(BuiltInApp::Messages) if !self.ptys.contains_key(&AppId::BuiltIn(BuiltInApp::Messages)) => {
+                        if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
+                            if let Some(br) = self.hits.messages_install_btn {
+                                if rect_contains(br, col, row) {
+                                    if let Some(idx) = STORE_CATALOG.iter().position(|e| e.binary == "tuimessenger") {
+                                        self.focus_store_item_and_trigger(idx);
+                                    }
                                     return;
                                 }
                             }

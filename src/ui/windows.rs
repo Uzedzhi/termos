@@ -56,6 +56,15 @@ pub fn draw_app_content(
                 }
             }
         }
+        AppId::BuiltIn(BuiltInApp::Messages) => {
+            app.ensure_pty(id);
+            if let Some(pty) = app.ptys.get_mut(&id) {
+                let pal = theme::palette();
+                pty.render(frame, area, pal.fg, pal.win_bg, focused);
+            } else {
+                crate::ui::settings_view::draw_messages_install_card(frame, app, area);
+            }
+        }
         AppId::BuiltIn(BuiltInApp::Ai) => {
             app.ensure_pty(id);
             if let Some(pty) = app.ptys.get_mut(&id) {

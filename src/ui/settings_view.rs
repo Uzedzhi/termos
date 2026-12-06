@@ -584,3 +584,77 @@ pub fn draw_code_picker_card(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     }
 }
+
+
+pub fn draw_messages_install_card(frame: &mut Frame, app: &mut App, area: Rect) {
+    let pal = theme::palette();
+    frame.render_widget(Block::default().style(Style::default().bg(pal.win_bg)), area);
+
+    let box_w = area.width.min(64);
+    let box_h = area.height.min(13);
+    let card = Rect::new(
+        area.x + area.width.saturating_sub(box_w) / 2,
+        area.y + area.height.saturating_sub(box_h) / 2,
+        box_w,
+        box_h,
+    );
+
+    let blk = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(pal.border_active))
+        .style(Style::default().bg(pal.win_alt));
+    let inner = blk.inner(card);
+    frame.render_widget(blk, card);
+
+    if inner.width < 20 || inner.height < 6 {
+        return;
+    }
+
+    let lines = vec![
+        Line::from(vec![
+            Span::styled(" ✉ ", Style::default().fg(pal.accent)),
+            Span::styled(
+                "Messages — TuiMessenger",
+                Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            " WhatsApp, Telegram, Slack, Signal, Instagram & Messenger",
+            Style::default().fg(pal.fg_dim),
+        )),
+        Line::from(Span::styled(
+            " in one local terminal app (uses Yazi as its file picker).",
+            Style::default().fg(pal.fg_muted),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            " TuiMessenger is not installed yet.",
+            Style::default().fg(theme::AMBER),
+        )),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines),
+        Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(2)),
+    );
+
+    let btn_lbl = " + Install TuiMessenger via Store (Enter) ";
+    let bw = (btn_lbl.chars().count() as u16).min(inner.width.saturating_sub(2));
+    if inner.height >= 2 && bw > 4 {
+        let bx = inner.x + inner.width.saturating_sub(bw) / 2;
+        let by = inner.y + inner.height.saturating_sub(2);
+        let br = Rect::new(bx, by, bw, 1);
+        app.hits.messages_install_btn = Some(br);
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                btn_lbl,
+                Style::default()
+                    .bg(pal.pill_bg)
+                    .fg(pal.pill_fg)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            br,
+        );
+    }
+}

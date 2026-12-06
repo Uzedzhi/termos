@@ -24,6 +24,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.dock_apps.clear();
     app.hits.dock_launcher = None;
     app.hits.launcher_rows.clear();
+    app.hits.launcher_pin_btns.clear();
     app.hits.monitor_rows.clear();
     app.hits.store_rows.clear();
     app.hits.store_action_btns.clear();
@@ -50,6 +51,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.settings_editor_btns.clear();
     app.hits.ai_install_btn = None;
     app.hits.files_install_btn = None;
+    app.hits.messages_install_btn = None;
     app.hits.code_picker_btns.clear();
     app.hits.code_switch_btn = None;
     app.hits.project_rows.clear();
@@ -333,7 +335,7 @@ fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
             (id, lbl)
         })
         .collect();
-    items_w = items_w.saturating_add(3 + 8 + 1);
+    items_w = items_w.saturating_add(3 + 10 + 1);
 
     let dock_w = items_w.min(area.width.saturating_sub(2));
     let dock_x = area.x + (area.width.saturating_sub(dock_w)) / 2;
@@ -415,8 +417,8 @@ fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
     );
     cx += 2;
 
-    if cx.saturating_add(6) < dock_rect.x.saturating_add(dock_rect.width) {
-        let launcher_rect = Rect::new(cx, cy, 6, 1);
+    if cx.saturating_add(8) < dock_rect.x.saturating_add(dock_rect.width) {
+        let launcher_rect = Rect::new(cx, cy, 8, 1);
         app.hits.dock_launcher = Some(launcher_rect);
         let launcher_style = if app.launcher_open {
             Style::default()
@@ -430,7 +432,7 @@ fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
         };
         frame.render_widget(
-            Paragraph::new(Span::styled(" Apps ", launcher_style)),
+            Paragraph::new(Span::styled(" ⊞ Apps ", launcher_style)),
             launcher_rect,
         );
     }
