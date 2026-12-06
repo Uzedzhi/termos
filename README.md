@@ -4,38 +4,59 @@
 
 <p align="center">
   <a href="https://github.com/wolferd-wolf/termos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolferd-wolf/termos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=151924" alt="CI" /></a>
-  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.2.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.2.0" /></a>
+  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.3.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-2024-eceff4?style=flat-square&labelColor=151924" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-88c0d0?style=flat-square&labelColor=151924" alt="Linux & macOS" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-81a1c1?style=flat-square&labelColor=151924" alt="Apache-2.0 License" />
 </p>
 
-**TermOS** is a fast, self-contained, mouse-driven Desktop Operating Environment built in Rust (`ratatui` + `crossterm` + `portable-pty` + `vt100`) that runs inside any modern terminal emulator or over SSH.
+**TermOS** is a fast, self-contained, mouse-driven Desktop Operating Environment built in Rust 2024 (`ratatui` + `crossterm` + `portable-pty` + `vt100`) that runs inside any modern terminal emulator or over SSH.
 
-It brings floating & tiled windows, 4 virtual workspaces, hi-res Unicode wallpapers, a built-in Dev & AI App Store, visual Git workbench, live system monitor, multi-tab split terminal, Yazi file management, and switchable code editors into a single lightweight binary.
+It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual workspaces, a `Ctrl+K` Command Palette, clickable Quick Settings tray, true-pixel Kitty Graphics & hi-res Unicode wallpapers, a built-in Dev & AI App Store, visual Git workbench, live system monitor, multi-tab split terminal, Yazi file management, and switchable code editors into a single lightweight binary.
+
+---
+
+## Screenshots
+
+| Tiled Desktop & Hi-Res Wallpaper | 3-Column App Grid & Dock Pinning |
+| :---: | :---: |
+| ![Tiled Desktop](assets/screenshots/desktop-tiled.png) | ![App Grid](assets/screenshots/apps-grid.png) |
+| **Dev & AI Store + Switchable Code Editor** | **True Edge-to-Edge Fullscreen (`Alt+Z`)** |
+| ![Store and Code](assets/screenshots/store-and-code.png) | ![Fullscreen](assets/screenshots/fullscreen.png) |
 
 ---
 
 ## Features
 
-- **Window Manager & 4 Workspaces** — Drag, resize, minimize, maximize, auto-tile (`Alt+G`), half-screen snap (`Alt+Left` / `Alt+Right`), and cycle windows (`Alt+Tab`) across 4 independent workspaces (`Alt+1`–`4`).
-- **Hi-Res Wallpaper Engine** — 2×2 Quadrant sub-pixel renderer (`▖▗▘▙▚▛▜▝▞▟`) for `Alpine`, `Skyline`, `Grid`, `Minimal`, and custom `.png`/`.jpg`/`.webp` images, plus razor-sharp 2×4 Braille (8 subpixels/cell) `Contour` and `Starfield` presets.
+- **Window Manager & 4 Workspaces** — Drag, resize, minimize, true edge-to-edge fullscreen (`Alt+Z` / `Alt+Up`, hiding top bar & dock), auto-tile (`Alt+G`), half-screen snap (`Alt+Left` / `Alt+Right`), cycle windows (`Alt+Tab`), switch workspaces (`Alt+1`–`4`), and move the focused window between workspaces (`Alt+Shift+1`–`4`).
+- **Command Palette (`Ctrl+K`)** — Searchable command modal with 34 instant actions across themes, wallpapers, Code editor switching, window tiling/snapping/fullscreen/workspace moves, built-in apps, and modals.
+- **Clickable Quick Settings Tray** — Click the top-right status bar for a compact popover with live audio volume/mute controls (`wpctl`/`pactl`), 1-click theme switching, 1-click wallpaper presets, and shortcuts to the Command Palette & Settings.
+- **True-Pixel Kitty Graphics & Hi-Res Wallpaper Engine** — Auto-detects **Kitty, Ghostty, and WezTerm** to render custom `.png`/`.jpg`/`.webp` wallpapers at native pixel resolution behind TUI windows (`z=-1`), while using a 2×2 Quadrant sub-pixel renderer (`▖▗▘▙▚▛▜▝▞▟`) for `Alpine`, `Skyline`, `Grid`, `Minimal`, and custom images, plus razor-sharp 2×4 Braille (8 subpixels/cell) `Contour` and `Starfield` presets in any terminal.
 - **Files (Yazi) ↔ Code ↔ Terminal Flow** — Uses [Yazi](https://yazi-rs.github.io/) for file management. Press `Enter` on a file in Yazi to open it in your chosen Code editor, or press `t` on a folder to open a fresh Terminal tab directly in that directory.
-- **Switchable Code Editors** — Choose between **Helix (`hx`)**, **Neovim (`nvim`)**, and **Micro (`micro`)** on first launch, and switch live at any time via `Alt+Shift+C`, the **`⇄ Switch`** titlebar button, Settings (`Alt+,`), or the Store.
+- **Switchable Code Editors** — Choose between **Helix (`hx`)**, **Neovim (`nvim`)**, and **Micro (`micro`)** on first launch, and switch live at any time via `Alt+Shift+C`, `Ctrl+K`, the **`⇄ Switch`** titlebar button, Settings (`Alt+,`), or the Store.
 - **Built-in Dev & AI Store (`Alt+S`)** — Install, update (`r`), pin, and uninstall (`u`/`x`) 42 curated TUI apps, AI agents, languages, DevOps tools, and one-click Dev Packs (`Web Stack Pack`, `Systems Pack`, `Python AI Pack`, `AI Agents Pack`) with portable installers and an **Installed** filter tab.
 - **Built-in Messages (`Alt+D`)** — Integrated [TuiMessenger](https://github.com/whyyor/tuimessenger) support for WhatsApp, Telegram, Slack, Signal, Instagram, and Messenger in one local terminal app.
 - **Windows/macOS-Style App Grid (`⊞ Apps` / `Ctrl+P`)** — Clean 3-column card grid of all built-in and installed Store apps with live search and clickable **`★ Dock`** / **`☆ Pin`** toggles so you control exactly which apps appear on the bottom dock.
 - **Native Built-in Apps** — Multi-tab & split **Terminal** (`Alt+T`), visual **Git Workbench** (`Alt+I`), **System Monitor** with CPU/RAM/ports/process management (`Alt+M`), persistent Markdown **Notes** (`Alt+N`), and **Herdr AI** workspace (`Alt+A`).
-- **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, and clock.
-- **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Launcher (`Ctrl+P`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
+- **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, Quick Settings popover, and clock.
+- **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Grid (`Ctrl+P`), Command Palette (`Ctrl+K`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
 
 ---
 
 ## Quick Start
 
-### Option 1: Build from Source (Linux & macOS)
+### Option 1: One-Line Installer (Linux & macOS)
 
-Requires [Rust](https://rustup.rs/) (1.85+):
+Installs the latest prebuilt release binary into `~/.local/bin/termos` without `sudo`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh
+termos
+```
+
+### Option 2: Build from Source (Linux & macOS)
+
+Requires [Rust](https://rustup.rs/) (1.85+ / Rust 2024 edition):
 
 ```bash
 git clone https://github.com/wolferd-wolf/termos.git
@@ -50,12 +71,12 @@ cargo install --path .
 termos
 ```
 
-### Option 2: Prebuilt Release Binary
+### Option 3: Prebuilt Release Archive
 
-Download the latest release archive from the **Releases** page:
+Download the latest release archive from the **[Releases](https://github.com/wolferd-wolf/termos/releases)** page:
 
 ```bash
-tar -xzf termos-v0.2.0-linux-x86_64.tar.gz
+tar -xzf termos-v0.3.0-linux-x86_64.tar.gz
 ./termos
 ```
 
@@ -63,25 +84,27 @@ tar -xzf termos-v0.2.0-linux-x86_64.tar.gz
 
 ## Keyboard Shortcuts
 
-Press **`Alt+H`** inside TermOS at any time to open the interactive cheat sheet.
+Press **`Alt+H`** inside TermOS at any time to open the interactive cheat sheet, or **`Ctrl+K`** to search and run any command.
 
 | Shortcut | Action |
 | :--- | :--- |
+| `Ctrl+K` | Open **Command Palette** (search 34 actions) |
+| `Ctrl+P` / `Alt+Space` | Open **App Grid** (search & pin apps to dock) |
 | `Alt+F` / `Alt+T` / `Alt+C` | Open **Files (Yazi)** / **Terminal** / **Code** |
 | `Alt+Shift+C` | Switch **Code** editor (Helix / Neovim / Micro) |
 | `Alt+I` / `Alt+M` / `Alt+N` | Open **Git** / **System Monitor** / **Notes** |
-| `Alt+S` / `Alt+A` / `Alt+,` | Open **Store** / **AI (Herdr)** / **Settings** |
+| `Alt+S` / `Alt+D` / `Alt+A` / `Alt+,` | Open **Store** / **Messages** / **AI (Herdr)** / **Settings** |
 | `Alt+1` – `Alt+4` | Switch virtual workspace 1–4 |
+| `Alt+Shift+1` – `Alt+Shift+4` | Move focused window to workspace 1–4 |
 | `Alt+Tab` | Cycle focus across open windows |
 | `Alt+Left` / `Alt+Right` | Snap focused window to Left / Right half |
-| `Alt+Up` / `Alt+Z` | Maximize / restore focused window |
+| `Alt+Up` / `Alt+Z` | True edge-to-edge fullscreen / restore focused window |
 | `Alt+G` | Auto-tile all windows in current workspace |
 | `Alt+P` | Open **Project Directory Switcher** |
-| `Ctrl+P` | Open **App Launcher** |
 | `Alt+H` | Toggle **Keyboard Shortcuts** cheat sheet |
 | `Alt+B` | Cycle hi-res wallpaper |
 | `Alt+V` | Open **Clipboard History** |
-| `Alt+Q` | Quit TermOS cleanly |
+| `Ctrl+Q` | Quit TermOS cleanly |
 
 ### Inside Store (`Alt+S`) & Yazi (`Alt+F`)
 
@@ -106,7 +129,7 @@ TermOS saves your theme, wallpaper, chosen Code editor, and pinned dock apps aut
 ~/.config/termos/config.toml
 ```
 
-### Custom Wallpapers
+### Custom Wallpapers (Kitty Graphics + Sub-Pixel Fallback)
 
 Drop any `.png`, `.jpg`, `.jpeg`, or `.webp` image into:
 
@@ -114,7 +137,9 @@ Drop any `.png`, `.jpg`, `.jpeg`, or `.webp` image into:
 ~/.config/termos/wallpapers/
 ```
 
-It will automatically appear as a clickable pill in **Settings (`Alt+,`)** and in the `Alt+B` wallpaper cycle, rendered with the 2×2 quadrant sub-pixel engine.
+It will automatically appear as a clickable pill in **Settings (`Alt+,`)**, the **Quick Settings tray**, and the `Alt+B` wallpaper cycle:
+- In **Kitty, Ghostty, or WezTerm**, custom images render at **native pixel resolution** behind TUI windows using the Kitty Graphics Protocol (`z=-1`), clearing cleanly on switch or exit.
+- In all other terminals (and over SSH), custom images render via the **2×2 quadrant sub-pixel engine**.
 
 ---
 
@@ -124,19 +149,19 @@ It will automatically appear as a clickable pill in **Settings (`Alt+,`)** and i
 src/
 ├── main.rs            # Event loop, terminal setup, CLI entry
 ├── cli.rs             # CLI flags & subcommands (notify, clipboard)
-├── app.rs             # Window manager, workspaces, key/mouse dispatch
+├── app.rs             # Window manager, workspaces, Command Palette, key/mouse dispatch
 ├── config.rs          # Private TOML config & sanitization
 ├── pty_term.rs        # Embedded PTY + vt100 emulator
 ├── store.rs           # 42-entry Dev & AI Store catalog + installers
 ├── git.rs             # Native Git graph, diffs, staging & branches
-├── sysinfo.rs         # CPU, RAM, disk, ports, battery & network telemetry
+├── sysinfo.rs         # CPU, RAM, disk, ports, battery, audio & network telemetry
 ├── theme.rs           # 4 built-in themes + window chrome
 └── ui/
     ├── mod.rs         # Top bar, dock, window compositor
-    ├── wallpaper.rs   # 2×2 Quadrant & 2×4 Braille hi-res wallpaper engine
+    ├── wallpaper.rs   # Kitty Graphics Protocol, 2×2 Quadrant & 2×4 Braille wallpaper engine
     ├── windows.rs     # App views & Store UI
     ├── settings_view.rs # Settings, wallpaper picker, Code editor picker
-    ├── launcher.rs    # Launcher, Cheat Sheet, Project Switcher, Add App modals
+    ├── launcher.rs    # App Grid, Command Palette, Quick Settings, Cheat Sheet & modals
     ├── terminal_view.rs # Multi-tab & split Terminal UI
     ├── git_view.rs    # Visual Git workbench UI
     ├── monitor_view.rs # System Monitor UI
@@ -149,8 +174,8 @@ src/
 ## Development
 
 ```bash
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 cargo build --release
 ```
 
