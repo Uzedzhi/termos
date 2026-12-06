@@ -58,6 +58,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.project_modal = None;
     app.hits.help_modal = None;
     app.hits.add_app_modal = None;
+    app.hits.palette_modal = None;
+    app.hits.palette_rows.clear();
+    app.hits.quick_tray_btn = None;
+    app.hits.quick_tray_modal = None;
+    app.hits.quick_tray_vol_btns.clear();
+    app.hits.quick_tray_theme_btns.clear();
+    app.hits.quick_tray_wp_btns.clear();
+    app.hits.quick_tray_action_btns.clear();
     app.hits.term_tabs.clear();
     app.hits.term_close_btns.clear();
     app.hits.term_new_tab_btn = None;
@@ -131,6 +139,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if app.add_app_open {
         launcher::draw_add_app_modal(frame, app, area);
+    }
+    if app.palette_open {
+        launcher::draw_command_palette(frame, app, area);
+    }
+    if app.quick_tray_open {
+        launcher::draw_quick_tray_popover(frame, app, area);
     }
 }
 
@@ -231,6 +245,7 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
     let tray_rx = if area.width > tray_w.saturating_add(20) {
         let rx = area.x + area.width - tray_w;
         app.hits.wallpaper_btn = Some(Rect::new(rx, area.y, wp_w, 1));
+        app.hits.quick_tray_btn = Some(Rect::new(rx + wp_w, area.y, tray_w.saturating_sub(wp_w), 1));
         frame.render_widget(Paragraph::new(tray), Rect::new(rx, area.y, tray_w, 1));
         rx
     } else {
