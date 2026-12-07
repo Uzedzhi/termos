@@ -623,8 +623,8 @@ pub fn draw_quick_tray_popover(frame: &mut Frame, app: &mut App, area: Rect) {
         ("starfield", " Starfield "),
         ("minimal", " Minimal "),
         ("alpine", " Alpine "),
-        ("skyline", " Skyline "),
-        ("grid", " Grid "),
+        ("matrix", " Matrix "),
+        ("nebula", " Nebula "),
     ];
     let mut wx = inner.x + 1;
     let mut wy = inner.y + 6;
