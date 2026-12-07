@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WallpaperKind {
     Alpine,
-    Skyline,
-    Grid,
+    Matrix,
+    Nebula,
     Contour,
     Starfield,
     Minimal,
@@ -18,8 +18,8 @@ pub enum WallpaperKind {
 impl WallpaperKind {
     pub fn try_from_spec(spec: &str, custom_files: &[PathBuf]) -> Option<Self> {
         match spec.to_lowercase().as_str() {
-            "skyline" => Some(WallpaperKind::Skyline),
-            "grid" => Some(WallpaperKind::Grid),
+            "matrix" => Some(WallpaperKind::Matrix),
+            "nebula" => Some(WallpaperKind::Nebula),
             "alpine" => Some(WallpaperKind::Alpine),
             "contour" => Some(WallpaperKind::Contour),
             "starfield" => Some(WallpaperKind::Starfield),
@@ -43,8 +43,8 @@ impl WallpaperKind {
     pub fn id_string(&self) -> String {
         match self {
             WallpaperKind::Alpine => "alpine".to_string(),
-            WallpaperKind::Skyline => "skyline".to_string(),
-            WallpaperKind::Grid => "grid".to_string(),
+            WallpaperKind::Matrix => "matrix".to_string(),
+            WallpaperKind::Nebula => "nebula".to_string(),
             WallpaperKind::Contour => "contour".to_string(),
             WallpaperKind::Starfield => "starfield".to_string(),
             WallpaperKind::Minimal => "minimal".to_string(),
@@ -58,8 +58,8 @@ impl WallpaperKind {
     pub fn label(&self) -> String {
         match self {
             WallpaperKind::Alpine => "Alpine".to_string(),
-            WallpaperKind::Skyline => "Skyline".to_string(),
-            WallpaperKind::Grid => "Grid".to_string(),
+            WallpaperKind::Matrix => "Matrix".to_string(),
+            WallpaperKind::Nebula => "Nebula".to_string(),
             WallpaperKind::Contour => "Contour".to_string(),
             WallpaperKind::Starfield => "Starfield".to_string(),
             WallpaperKind::Minimal => "Minimal".to_string(),
@@ -82,8 +82,8 @@ impl WallpaperKind {
             WallpaperKind::Starfield,
             WallpaperKind::Minimal,
             WallpaperKind::Alpine,
-            WallpaperKind::Skyline,
-            WallpaperKind::Grid,
+            WallpaperKind::Matrix,
+            WallpaperKind::Nebula,
         ];
         for p in custom_files {
             cycle.push(WallpaperKind::Custom(p.clone()));
@@ -186,6 +186,10 @@ pub fn draw_pixel_wallpaper(
             draw_braille_starfield(frame, area, tick);
             return;
         }
+        WallpaperKind::Matrix => {
+            draw_matrix_wallpaper(frame, area, tick, cpu_pct);
+            return;
+        }
         _ => {}
     }
 
@@ -196,15 +200,14 @@ pub fn draw_pixel_wallpaper(
 
     match kind {
         WallpaperKind::Alpine => paint_alpine(&mut pixels, pw, ph, tick, cpu_pct),
-        WallpaperKind::Skyline => paint_skyline(&mut pixels, pw, ph, tick),
-        WallpaperKind::Grid => paint_grid(&mut pixels, pw, ph, tick),
         WallpaperKind::Minimal => paint_minimal(&mut pixels, pw, ph),
+        WallpaperKind::Nebula => paint_nebula(&mut pixels, pw, ph, tick),
         WallpaperKind::Custom(path) => {
             if !paint_custom_image(&mut pixels, pw, ph, path) {
                 paint_alpine(&mut pixels, pw, ph, tick, cpu_pct);
             }
         }
-        WallpaperKind::Contour | WallpaperKind::Starfield => unreachable!(),
+        WallpaperKind::Contour | WallpaperKind::Starfield | WallpaperKind::Matrix => unreachable!(),
     }
 
     let buf = frame.buffer_mut();
@@ -514,124 +517,67 @@ fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_
     }
 }
 
-fn paint_skyline(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
-    let horizon = ph * 72 / 100;
-    for (y, row) in pixels.iter_mut().enumerate() {
-        row.fill(if y < ph / 3 {
-            SKY_TOP
-        } else if y < horizon {
-            SKY_MID
-        } else {
-            LAKE_DARK
-        });
-    }
+fn draw_matrix_wallpaper(frame: &mut Frame, area: Rect, tick: u64, cpu_pct: u16) {
+    const GLYPHS: &[u8] = b"0123456789ABCDEFabcdef.:+*#@$%";
+    let (w, h) = (area.width as usize, area.height as usize);
+    let buf = frame.buffer_mut();
+    let boost = if cpu_pct >= 65 { 1 } else { 0 };
 
-    for (y, row) in pixels.iter_mut().enumerate().take(ph * 32 / 100).skip(2) {
-        for (x, px) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
-            if (x.wrapping_mul(59393) ^ y.wrapping_mul(17389)) % 311 == 0 {
-                *px = GRAY_LIGHT;
-            }
-        }
-    }
+    for col in 0..w {
+        let seed = (col as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xbf58_476d_1ce4_e5b9;
+        let step_div = (3u64.saturating_sub(seed % 2 + boost)).max(1);
+        let len = (6 + (seed >> 8) % 9) as isize;
+        let period = h as isize + len + 6 + ((seed >> 16) % 14) as isize;
+        let head = ((tick / step_div + (seed >> 24)) % period as u64) as isize;
 
-    let mut x = 2;
-    let mut idx = 0usize;
-    while x < pw.saturating_sub(4) {
-        let bw = 5 + (idx * 7 % 7);
-        let bh = (ph * 18 / 100) + ((idx * 13 + 5) % (ph * 28 / 100).max(4));
-        let top = horizon.saturating_sub(bh);
-        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top) {
-            for px in row.iter_mut().take((x + bw).min(pw)).skip(x) {
-                *px = if y == top { GRAY_MID } else { RIDGE_FAR };
-            }
-        }
-        x += bw + 1;
-        idx += 1;
-    }
-
-    let mut fx = 0;
-    let mut fidx = 1usize;
-    let slow_shift = ((tick / 12) % 5) as usize;
-    while fx < pw {
-        let bw = 6 + (fidx * 5 % 9);
-        let bh = (ph * 14 / 100) + ((fidx * 17 + 3) % (ph * 36 / 100).max(6));
-        let top = horizon.saturating_sub(bh);
-        for (y, row) in pixels.iter_mut().enumerate().take(horizon).skip(top) {
-            for (bx, px) in row.iter_mut().enumerate().take((fx + bw).min(pw)).skip(fx) {
-                let is_win = y > top + 1
-                    && y + 2 < horizon
-                    && (y - top).is_multiple_of(2)
-                    && bx > fx
-                    && bx + 1 < (fx + bw).min(pw)
-                    && (bx - fx) % 2 == 1;
-                if is_win && (bx * 31 + y * 17 + fidx * 13 + slow_shift).is_multiple_of(5) {
-                    *px = if (bx + y).is_multiple_of(3) { WHITE } else { SILVER };
-                } else {
-                    *px = if y == top { GRAY_LIGHT } else { RIDGE_MID };
-                }
-            }
-        }
-        if bh > ph * 34 / 100 && top >= 4 {
-            let sx = (fx + bw / 2).min(pw - 1);
-            pixels[top - 1][sx] = GRAY_LIGHT;
-            pixels[top - 2][sx] = GRAY_LIGHT;
-            pixels[top - 3][sx] = if tick.wrapping_add(fidx as u64).is_multiple_of(4) {
-                WHITE
+        for row in 0..h {
+            let dist = head - row as isize;
+            let (sym, fg) = if dist == 0 {
+                let idx = ((tick / 2 + row as u64 + seed) as usize) % GLYPHS.len();
+                (GLYPHS[idx] as char, Color::Rgb(182, 240, 196))
+            } else if dist > 0 && dist < len {
+                let fade = 1.0 - (dist as f32 / len as f32);
+                let idx = ((tick / 6 + row as u64 * 3 + seed) as usize) % GLYPHS.len();
+                let r = (14.0 + fade * 48.0) as u8;
+                let g = (38.0 + fade * 136.0) as u8;
+                let b = (22.0 + fade * 76.0) as u8;
+                (GLYPHS[idx] as char, Color::Rgb(r, g, b))
             } else {
-                GRAY_MID
+                (' ', SKY_TOP)
             };
-        }
-        fx += bw + 2;
-        fidx += 1;
-    }
-
-    let (city, water) = pixels.split_at_mut(horizon);
-    for (dy, row) in water.iter_mut().enumerate() {
-        let mirror_y = horizon.saturating_sub(1 + (dy * 3 / 2));
-        for (x, px) in row.iter_mut().enumerate() {
-            if dy == 0 {
-                *px = GRAY_MID;
-            } else if mirror_y < horizon
-                && (city[mirror_y][x] == WHITE || city[mirror_y][x] == SILVER)
-            {
-                *px = if (x + dy + ((tick / 3) % 2) as usize).is_multiple_of(2) {
-                    GRAY_MID
-                } else {
-                    LAKE_RIPPLE
-                };
-            } else {
-                *px = if dy.is_multiple_of(3) { LAKE_RIPPLE } else { LAKE_DARK };
+            let mut tmp = [0u8; 4];
+            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
+                cell.set_symbol(sym.encode_utf8(&mut tmp))
+                    .set_style(Style::default().fg(fg).bg(SKY_TOP));
             }
         }
     }
 }
 
-fn paint_grid(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
-    let horizon = ph * 56 / 100;
-    let drift = (tick / 3) as usize % 6;
-    for (y, row) in pixels.iter_mut().enumerate() {
-        for (x, px) in row.iter_mut().enumerate() {
-            if y < horizon {
-                *px = if y.is_multiple_of(6) && x.is_multiple_of(8) {
-                    RIDGE_FAR
-                } else {
-                    SKY_TOP
-                };
-            } else if y == horizon {
-                *px = GRAY_MID;
-            } else {
-                let dy = y - horizon;
-                let step_y = (dy + drift) == 2
-                    || (dy + drift) == 6
-                    || (dy + drift) == 11
-                    || (dy + drift) == 17
-                    || (dy + drift) == 24;
-                let cx = pw as isize / 2;
-                let rel_x = x as isize - cx;
-                let spread = (dy as isize + 4).max(1);
-                let ray = ((rel_x * 6) % spread).abs() == 0;
-                *px = if step_y || ray { RIDGE_FAR } else { LAKE_DARK };
-            }
+const BAYER4: [[i32; 4]; 4] = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+];
+
+fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
+    let t = tick as f32 * 0.035;
+    let (pw_f, ph_f) = (pw.max(1) as f32, ph.max(1) as f32);
+    for (y, row) in pixels.iter_mut().enumerate().take(ph) {
+        let fy = y as f32 / ph_f;
+        for (x, px) in row.iter_mut().enumerate().take(pw) {
+            let fx = x as f32 / pw_f;
+            let v = (fx * 3.8 + t * 0.7).sin() * (fy * 3.1 - t * 0.4).cos()
+                + 0.65 * (fx * 2.4 - fy * 3.2 + t * 0.5).sin()
+                + 0.45 * ((fx - 0.5).hypot(fy - 0.45) * 6.2 - t * 0.6).cos();
+            let n = ((v + 2.1) / 4.2).clamp(0.0, 1.0);
+            let d = (BAYER4[y & 3][x & 3] - 8) as f32 * 0.25;
+            *px = Color::Rgb(
+                (10.0 + n * n * 38.0 + d).clamp(7.0, 62.0) as u8,
+                (11.0 + n * 28.0 + d).clamp(8.0, 52.0) as u8,
+                (16.0 + n * 58.0 + d).clamp(12.0, 92.0) as u8,
+            );
         }
     }
 }
@@ -721,12 +667,6 @@ fn quadrant_cell(tl: Color, tr: Color, bl: Color, br: Color) -> (&'static str, C
 }
 
 fn paint_minimal(pixels: &mut [Vec<Color>], pw: usize, ph: usize) {
-    const BAYER4: [[i32; 4]; 4] = [
-        [0, 8, 2, 10],
-        [12, 4, 14, 6],
-        [3, 11, 1, 9],
-        [15, 7, 13, 5],
-    ];
     for (y, row) in pixels.iter_mut().enumerate().take(ph) {
         let fy = y as f32 / ph.max(1) as f32;
         for (x, px) in row.iter_mut().enumerate().take(pw) {
@@ -1003,5 +943,25 @@ mod tests {
         let payload = encode_kitty_graphics_png(&[137, 80, 78, 71, 13, 10, 26, 10], 80, 24, 0, 1);
         assert!(payload.contains("\x1b_Ga=T,f=100,i=77,z=-1,q=2,c=80,r=24,m=0;"));
         assert!(payload.ends_with("\x1b[u"));
+    }
+
+    #[test]
+    fn matrix_and_nebula_resolve_and_legacy_specs_fallback() {
+        assert_eq!(WallpaperKind::try_from_spec("matrix", &[]), Some(WallpaperKind::Matrix));
+        assert_eq!(WallpaperKind::try_from_spec("nebula", &[]), Some(WallpaperKind::Nebula));
+        assert_eq!(WallpaperKind::try_from_spec("skyline", &[]), None);
+        assert_eq!(WallpaperKind::try_from_spec("grid", &[]), None);
+        assert_eq!(WallpaperKind::from_spec("skyline", &[]), WallpaperKind::Alpine);
+    }
+
+    #[test]
+    fn matrix_and_nebula_render_cleanly_across_sizes() {
+        use ratatui::{backend::TestBackend, Terminal};
+        for &(w, h) in &[(10u16, 6u16), (80, 24)] {
+            let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+            for kind in [WallpaperKind::Matrix, WallpaperKind::Nebula] {
+                term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75)).unwrap();
+            }
+        }
     }
 }
