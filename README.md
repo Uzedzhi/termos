@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/wolferd-wolf/termos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolferd-wolf/termos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=151924" alt="CI" /></a>
-  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.3.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.3.0" /></a>
+  <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.3.5-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.3.5" /></a>
   <img src="https://img.shields.io/badge/rust-2024-eceff4?style=flat-square&labelColor=151924" alt="Rust 2024" />
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20(partial)-88c0d0?style=flat-square&labelColor=151924" alt="Linux, macOS partial" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-81a1c1?style=flat-square&labelColor=151924" alt="Apache-2.0 License" />
@@ -86,7 +86,7 @@ termos
 Download the latest release archive from the **[Releases](https://github.com/wolferd-wolf/termos/releases)** page:
 
 ```bash
-tar -xzf termos-v0.3.0-linux-x86_64.tar.gz
+tar -xzf termos-v0.3.5-linux-x86_64.tar.gz
 ./termos
 ```
 
