@@ -2,6 +2,21 @@
 
 All notable changes to **TermOS** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Stdin no longer set non-blocking**: TermOS used to set `O_NONBLOCK` on fd 0, a flag shared with the parent shell, so a crash or `SIGKILL` could leave that shell with broken input. Every read was already gated by `poll()`, so the flag is gone.
+
+### Changed
+- Signal handling and polling now use the `libc` crate (`sigaction`, `poll`) instead of hand-declared FFI with hard-coded constants.
+- Release profile uses LTO, a single codegen unit and `strip`: the Linux binary shrinks from 5.4 MB to 3.4 MB.
+- The Linux release is built on `ubuntu-22.04` to lower the glibc version required to run it.
+- README now documents which areas are Linux-only (System Monitor and top-bar telemetry read `/proc`, `/sys` and `ss`).
+
+### Security
+- `install.sh` verifies the release `.sha256` before installing and fails closed on a mismatch or missing checksum (`TERMOS_SKIP_VERIFY=1` bypasses it).
+- CI and release workflows remove the checkout token from `.git/config` right after cloning so dependency build scripts cannot read it.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added
