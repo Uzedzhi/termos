@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Build on an older runner: a glibc binary needs glibc >= the build host's.
+          - os: ubuntu-22.04
             triple: x86_64-unknown-linux-gnu
             asset: linux-x86_64
           - os: macos-latest
@@ -33,6 +34,8 @@ jobs:
         run: |
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
           git checkout "${GITHUB_SHA}"
+          # Drop the token from .git/config so dependency build scripts cannot read it.
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - name: Install Rust target
         run: |
