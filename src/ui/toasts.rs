@@ -13,18 +13,18 @@ pub fn draw_toasts(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    let toast_w = 38u16.min(area.width.saturating_sub(4));
+    let toast_w = 32u16.min(area.width.saturating_sub(4));
     let tx = area.x + area.width.saturating_sub(toast_w + 2);
 
     for (idx, t) in toasts.into_iter().take(3).enumerate() {
-        let ty = area.y + 2 + (idx as u16) * 5;
-        if ty + 4 >= area.y + area.height.saturating_sub(4) {
+        let ty = area.y + 2 + (idx as u16) * 4;
+        if ty + 3 >= area.y + area.height.saturating_sub(3) {
             break;
         }
-        let rect = Rect::new(tx, ty, toast_w, 4);
+        let rect = Rect::new(tx, ty, toast_w, 3);
         app.hits.toasts.push((rect, t.id));
 
-        let sh = Rect::new(rect.x + 1, rect.y + 4, rect.width, 1);
+        let sh = Rect::new(rect.x + 1, rect.y + 3, rect.width, 1);
         frame.render_widget(Clear, sh);
         frame.render_widget(Block::default().style(Style::default().bg(theme::WIN_SHADOW)), sh);
 
@@ -37,26 +37,18 @@ pub fn draw_toasts(frame: &mut Frame, app: &mut App, area: Rect) {
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
 
-        let lines = vec![
-            Line::from(vec![
-                Span::styled(" ● ", Style::default().fg(theme::GREEN)),
-                Span::styled(
-                    t.title.chars().take((inner.width as usize).saturating_sub(4)).collect::<String>(),
-                    Style::default().fg(theme::palette().fg).add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!(
-                    "   {}",
-                    t.body
-                        .chars()
-                        .take((inner.width as usize).saturating_sub(4))
-                        .collect::<String>()
-                ),
-                Style::default().fg(theme::palette().fg_dim),
-            )),
+        let iw = inner.width as usize;
+        let title: String = t.title.chars().take(iw.saturating_sub(3)).collect();
+        let rem = iw.saturating_sub(3 + title.chars().count());
+        let mut spans = vec![
+            Span::styled(" ● ", Style::default().fg(theme::GREEN)),
+            Span::styled(title, Style::default().fg(theme::palette().fg).add_modifier(Modifier::BOLD)),
         ];
-        frame.render_widget(Paragraph::new(lines), inner);
+        if !t.body.is_empty() && rem > 3 {
+            let body: String = t.body.chars().take(rem.saturating_sub(3)).collect();
+            spans.push(Span::styled(format!(" · {body}"), Style::default().fg(theme::palette().fg_dim)));
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), inner);
     }
 }
 
