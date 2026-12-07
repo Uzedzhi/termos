@@ -225,18 +225,10 @@ fn restore_terminal(mouse_enabled: bool) {
 
 struct TerminalGuard {
     mouse_enabled: bool,
-    #[cfg(unix)]
-    orig_stdin_flags: Option<i32>,
 }
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        if let Some(flags) = self.orig_stdin_flags {
-            unsafe {
-                fcntl(0, 4, flags); // F_SETFL = 4
-            }
-        }
         restore_terminal(self.mouse_enabled);
     }
 }
@@ -271,25 +263,10 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
     }));
 
     enable_raw_mode()?;
-    #[cfg(unix)]
-    let orig_stdin_flags = unsafe {
-        let flags = fcntl(0, 3, 0); // F_GETFL = 3
-        if flags >= 0 {
-            #[cfg(target_os = "linux")]
-            const O_NONBLOCK_FL: i32 = 0o4000;
-            #[cfg(not(target_os = "linux"))]
-            const O_NONBLOCK_FL: i32 = 0x0004;
-            fcntl(0, 4, flags | O_NONBLOCK_FL); // F_SETFL = 4
-            Some(flags)
-        } else {
-            None
-        }
-    };
-    let _term_guard = TerminalGuard {
-        mouse_enabled,
-        #[cfg(unix)]
-        orig_stdin_flags,
-    };
+    // Never set O_NONBLOCK on fd 0: the flag lives on the open file description
+    // shared with the parent shell, so a crash/SIGKILL would leave that shell broken.
+    // We already poll() for readiness before every read.
+    let _term_guard = TerminalGuard { mouse_enabled };
     let mut stdout = io::stdout();
     if mouse_enabled {
         execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
@@ -433,33 +410,15 @@ extern "C" fn handle_shutdown_signal(_sig: i32) {
 }
 
 #[cfg(unix)]
-#[repr(C)]
-struct PollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
-}
-
-#[cfg(all(unix, target_os = "linux"))]
-type NfdsT = std::os::raw::c_ulong;
-#[cfg(all(unix, not(target_os = "linux")))]
-type NfdsT = u32;
-
-#[cfg(unix)]
-unsafe extern "C" {
-    fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
-    fn siginterrupt(sig: i32, flag: i32) -> i32;
-    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-    fn poll(fds: *mut PollFd, nfds: NfdsT, timeout: i32) -> i32;
-}
-
-#[cfg(unix)]
 fn install_shutdown_signal_handlers() {
-    // SIGHUP=1, SIGINT=2, SIGTERM=15; clear SA_RESTART so read/write return EINTR immediately.
+    // No SA_RESTART in sa_flags, so blocking read/write return EINTR immediately.
     unsafe {
-        for sig in [1, 2, 15] {
-            signal(sig, handle_shutdown_signal);
-            siginterrupt(sig, 1);
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = handle_shutdown_signal as extern "C" fn(i32) as libc::sighandler_t;
+        libc::sigemptyset(&mut action.sa_mask);
+        action.sa_flags = 0;
+        for sig in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM] {
+            libc::sigaction(sig, &action, std::ptr::null_mut());
         }
     }
 }
@@ -473,16 +432,13 @@ enum StdinPoll {
 
 #[cfg(unix)]
 fn poll_stdin(timeout_ms: i32) -> StdinPoll {
-    const POLLIN: i16 = 0x0001;
-    const POLLERR: i16 = 0x0008;
-    const POLLHUP: i16 = 0x0010;
-    const POLLNVAL: i16 = 0x0020;
-    let mut pfd = PollFd {
+    use libc::{POLLERR, POLLHUP, POLLIN, POLLNVAL};
+    let mut pfd = libc::pollfd {
         fd: 0,
         events: POLLIN,
         revents: 0,
     };
-    let rc = unsafe { poll(&mut pfd as *mut PollFd, 1, timeout_ms) };
+    let rc = unsafe { libc::poll(&mut pfd as *mut libc::pollfd, 1, timeout_ms) };
     if rc < 0 {
         if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
             return StdinPoll::Timeout;
