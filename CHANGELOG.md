@@ -2,7 +2,7 @@
 
 All notable changes to **TermOS** are documented in this file.
 
-## [Unreleased]
+## [0.3.5] - 2026-12-07
 
 ### Fixed
 - **Stdin no longer set non-blocking**: TermOS used to set `O_NONBLOCK` on fd 0, a flag shared with the parent shell, so a crash or `SIGKILL` could leave that shell with broken input. Every read was already gated by `poll()`, so the flag is gone.
