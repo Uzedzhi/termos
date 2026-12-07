@@ -24,6 +24,8 @@ jobs:
         run: |
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
           git checkout "${GITHUB_SHA}"
+          # Drop the token from .git/config so dependency build scripts cannot read it.
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - name: Install Rust toolchain
         run: |
