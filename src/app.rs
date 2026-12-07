@@ -1685,8 +1685,8 @@ impl App {
             ("Wallpaper", "Wallpaper: Starfield (2x4 Braille)", ""),
             ("Wallpaper", "Wallpaper: Minimal (Dithered)", ""),
             ("Wallpaper", "Wallpaper: Alpine (2x2 Quadrant)", ""),
-            ("Wallpaper", "Wallpaper: Skyline (2x2 Quadrant)", ""),
-            ("Wallpaper", "Wallpaper: Grid (2x2 Quadrant)", ""),
+            ("Wallpaper", "Wallpaper: Matrix (Digital Rain)", ""),
+            ("Wallpaper", "Wallpaper: Nebula (2x2 Quadrant)", ""),
         ]
     }
 
@@ -1759,7 +1759,7 @@ impl App {
             26 => self.apply_theme_preset(ThemePreset::Gruvbox),
             27 => self.apply_theme_preset(ThemePreset::Ink),
             28..=33 => {
-                let slugs = ["contour", "starfield", "minimal", "alpine", "skyline", "grid"];
+                let slugs = ["contour", "starfield", "minimal", "alpine", "matrix", "nebula"];
                 let slug = slugs[idx - 28];
                 self.wallpaper = WallpaperKind::from_spec(slug, &self.custom_wallpapers);
                 self.config.general.wallpaper = slug.to_string();
