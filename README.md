@@ -6,7 +6,7 @@
   <a href="https://github.com/wolferd-wolf/termos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolferd-wolf/termos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=151924" alt="CI" /></a>
   <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.3.0-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-2024-eceff4?style=flat-square&labelColor=151924" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-88c0d0?style=flat-square&labelColor=151924" alt="Linux & macOS" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20(partial)-88c0d0?style=flat-square&labelColor=151924" alt="Linux, macOS partial" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-81a1c1?style=flat-square&labelColor=151924" alt="Apache-2.0 License" />
 </p>
 
@@ -41,6 +41,14 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 - **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, Quick Settings popover, and clock.
 - **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Grid (`Ctrl+P`), Command Palette (`Ctrl+K`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
 
+### Platform support
+
+| Area | Linux | macOS |
+| :--- | :---: | :---: |
+| Window manager, terminal, Git, Notes, Store, wallpapers | Yes | Builds and runs; not exercised beyond CI build and unit tests |
+| System Monitor and top-bar telemetry (CPU, RAM, ports, battery, network, uptime) | Yes | Not implemented yet (reads Linux `/proc`, `/sys` and `ss`) |
+| Audio tray controls (`wpctl` / `pactl`) | Yes | Not implemented yet |
+
 ---
 
 ## Quick Start
@@ -53,6 +61,8 @@ Installs the latest prebuilt release binary into `~/.local/bin/termos` without `
 curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh
 termos
 ```
+
+The installer verifies the SHA-256 published with each release and refuses to install on a mismatch (override with `TERMOS_SKIP_VERIFY=1` at your own risk). Prebuilt Linux binaries are x86_64 only; on other architectures use Option 2.
 
 ### Option 2: Build from Source (Linux & macOS)
 
