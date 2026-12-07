@@ -67,6 +67,34 @@ trap 'rm -rf "$tmp"' EXIT
 echo "Downloading TermOS ${tag} (${asset})..."
 fetch "$url" "$tmp/termos.tar.gz"
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d ' ' -f1
+  else
+    return 1
+  fi
+}
+
+if [ "${TERMOS_SKIP_VERIFY:-0}" = "1" ]; then
+  echo "Warning: skipping checksum verification (TERMOS_SKIP_VERIFY=1)." >&2
+else
+  echo "Verifying checksum..."
+  fetch "${url}.sha256" "$tmp/termos.tar.gz.sha256"
+  expected=$(cut -d ' ' -f1 < "$tmp/termos.tar.gz.sha256" | head -n1)
+  if ! actual=$(sha256_of "$tmp/termos.tar.gz"); then
+    echo "Error: sha256sum or shasum is required to verify the download (set TERMOS_SKIP_VERIFY=1 to bypass)." >&2
+    exit 1
+  fi
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "Error: checksum mismatch for termos-${tag}-${asset}.tar.gz; refusing to install." >&2
+    echo "  expected: ${expected:-<missing>}" >&2
+    echo "  actual:   $actual" >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "$INSTALL_DIR"
 tar -xzf "$tmp/termos.tar.gz" -C "$tmp"
 mv "$tmp/termos" "$INSTALL_DIR/termos"
