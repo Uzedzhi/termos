@@ -18,6 +18,7 @@ pub struct Toast {
     pub body: String,
     pub target_ws: Option<usize>,
     pub target_app: Option<AppId>,
+    pub update_tag: Option<String>,
     pub created_at: Instant,
     pub ttl: Duration,
 }
@@ -37,6 +38,7 @@ impl Toast {
             body: sanitize_ipc_text(&body.into()),
             target_ws,
             target_app,
+            update_tag: None,
             created_at: Instant::now(),
             ttl: Duration::from_secs(6),
         }
@@ -413,6 +415,85 @@ pub fn drain_external_clipboard() -> Vec<String> {
     out
 }
 
+pub fn current_release_tag() -> &'static str {
+    match option_env!("TERMOS_BUILD_TAG") {
+        Some(t) => t,
+        None => concat!("v", env!("CARGO_PKG_VERSION")),
+    }
+}
+
+pub fn extract_latest_tag_from_json(json: &str) -> Option<String> {
+    let after = json.split(r#""tag_name""#).nth(1)?;
+    let colon = after.find(':')?;
+    let rest = after[colon + 1..].trim_start();
+    let inner = rest.strip_prefix('"')?;
+    let end = inner.find('"')?;
+    let tag = sanitize_ipc_text(&inner[..end]);
+    (!tag.is_empty()).then_some(tag)
+}
+
+static BG_TOAST_BUS: std::sync::OnceLock<std::sync::Mutex<Vec<Toast>>> = std::sync::OnceLock::new();
+
+fn push_bg_toast(toast: Toast) {
+    let bus = BG_TOAST_BUS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    if let Ok(mut g) = bus.lock() {
+        g.push(toast);
+    }
+}
+
+pub fn drain_bg_toasts() -> Vec<Toast> {
+    let Some(bus) = BG_TOAST_BUS.get() else {
+        return Vec::new();
+    };
+    bus.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+pub fn spawn_update_check() {
+    std::thread::spawn(|| {
+        let Ok(out) = std::process::Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "4",
+                "https://api.github.com/repos/wolferd-wolf/termos/releases/latest",
+            ])
+            .output()
+        else {
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        let body = String::from_utf8_lossy(&out.stdout);
+        if let Some(tag) = extract_latest_tag_from_json(&body)
+            && tag != current_release_tag()
+        {
+            let mut t = Toast::new(format!("New {tag}"), "Click to update", None, None);
+            t.update_tag = Some(tag);
+            t.ttl = Duration::from_secs(12);
+            push_bg_toast(t);
+        }
+    });
+}
+
+pub fn spawn_self_update(tag: String) {
+    std::thread::spawn(move || {
+        let ok = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh",
+            ])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let t = if ok {
+            Toast::new(format!("Updated {tag}"), "Restart TermOS", None, None)
+        } else {
+            Toast::new("Update failed", "Run install.sh manually", None, None)
+        };
+        push_bg_toast(t);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,5 +518,12 @@ mod tests {
         assert_eq!(sanitize_ipc_text("\x1bP1$rDCS\x1b\\ok"), "ok");
         assert_eq!(sanitize_ipc_text("\u{009b}31mok"), "ok");
         assert_eq!(sanitize_ipc_text("safe\u{202e}name\u{200b}"), "safename");
+    }
+
+    #[test]
+    fn extracts_release_tag_from_github_json() {
+        let json = r#"{"url":"x","tag_name": "v0.3.5-exp.12", "name":"TermOS"}"#;
+        assert_eq!(extract_latest_tag_from_json(json).as_deref(), Some("v0.3.5-exp.12"));
+        assert_eq!(extract_latest_tag_from_json("{}"), None);
     }
 }
