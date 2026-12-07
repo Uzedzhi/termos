@@ -587,6 +587,9 @@ impl App {
         if let Some(ws) = initial_workspace {
             app.active_ws = ws.saturating_sub(1).min(WORKSPACE_COUNT - 1);
         }
+        if !fresh {
+            crate::notifications::spawn_update_check();
+        }
 
         Ok(app)
     }
@@ -1311,6 +1314,10 @@ impl App {
                 Some(self.active_ws),
                 Some(AppId::BuiltIn(BuiltInApp::Terminal)),
             );
+        }
+        for t in crate::notifications::drain_bg_toasts() {
+            self.toasts.insert(0, t);
+            self.toasts.truncate(4);
         }
         for clip in drain_external_clipboard() {
             self.clipboard_history.retain(|x| x != &clip);
@@ -3578,6 +3585,11 @@ impl App {
                 if rect_contains(rect, col, row) {
                     if let Some(pos) = self.toasts.iter().position(|t| t.id == toast_id) {
                         let t = self.toasts.remove(pos);
+                        if let Some(tag) = t.update_tag {
+                            self.push_toast("Updating...", tag.clone(), None, None);
+                            crate::notifications::spawn_self_update(tag);
+                            return;
+                        }
                         if let Some(ws) = t.target_ws {
                             self.active_ws = ws.min(WORKSPACE_COUNT - 1);
                             self.drag = None;
