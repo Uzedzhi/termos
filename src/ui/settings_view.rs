@@ -154,8 +154,8 @@ pub fn draw_settings_view(frame: &mut Frame, app: &mut App, area: Rect) {
         ("starfield".to_string(), " ✦ Starfield ".to_string()),
         ("minimal".to_string(), " ▤ Minimal ".to_string()),
         ("alpine".to_string(), " ◈ Alpine ".to_string()),
-        ("skyline".to_string(), " ◫ Skyline ".to_string()),
-        ("grid".to_string(), " ⊞ Grid ".to_string()),
+        ("matrix".to_string(), " ░ Matrix ".to_string()),
+        ("nebula".to_string(), " ◉ Nebula ".to_string()),
     ];
     for p in &app.custom_wallpapers {
         if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
