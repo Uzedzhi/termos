@@ -33,7 +33,7 @@ pub fn draw_terminal_multitab(frame: &mut Frame, app: &mut App, area: Rect, focu
         .term_tabs
         .get(app.active_term_tab)
         .is_some_and(|t| t.split.is_some());
-    let split_lbl = if is_split { " ◫ Unsplit " } else { " ◫ Split " };
+    let split_lbl = if is_split { " Unsplit " } else { " Split " };
     let sw = split_lbl.chars().count() as u16;
     let show_split = area.width >= 30 && rows[0].width >= sw + 22;
     let right_reserve = if show_split { sw + 6 } else { 5 };
@@ -43,7 +43,7 @@ pub fn draw_terminal_multitab(frame: &mut Frame, app: &mut App, area: Rect, focu
     let active_idx = app.active_term_tab.min(tab_count.saturating_sub(1));
     let close_w = if tab_count > 1 { 2u16 } else { 0u16 };
     let tab_width = |idx: usize| -> u16 {
-        let lw = format!(" >_ {} ", app.term_tabs[idx].title).chars().count() as u16;
+        let lw = format!(" {} ", app.term_tabs[idx].title).chars().count() as u16;
         lw + close_w + 1
     };
 
@@ -64,7 +64,7 @@ pub fn draw_terminal_multitab(frame: &mut Frame, app: &mut App, area: Rect, focu
     for idx in start_tab..tab_count {
         let active = idx == app.active_term_tab;
         let title = &app.term_tabs[idx].title;
-        let label = format!(" >_ {title} ");
+        let label = format!(" {title} ");
         let lw = label.chars().count() as u16;
         if x + lw + close_w > max_tab_x {
             break;
