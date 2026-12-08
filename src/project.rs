@@ -8,6 +8,8 @@ pub struct ProjectRecipe {
     pub name: String,
     #[serde(default)]
     pub wallpaper: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_ws: Option<usize>,
     #[serde(default)]
     pub tile: bool,
     #[serde(default)]
@@ -19,6 +21,18 @@ pub struct ProjectWindowSpec {
     #[serde(default = "default_ws")]
     pub workspace: usize,
     pub app: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub minimized: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 fn default_ws() -> usize {
@@ -72,19 +86,38 @@ pub fn write_starter_recipe(dir: &Path, force: bool) -> Result<std::path::PathBu
     let recipe = ProjectRecipe {
         name,
         wallpaper: Some("alpine".to_string()),
+        active_ws: Some(1),
         tile: true,
         windows: vec![
             ProjectWindowSpec {
                 workspace: 1,
                 app: "Files".to_string(),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                minimized: false,
+                maximized: false,
             },
             ProjectWindowSpec {
                 workspace: 1,
                 app: "Code".to_string(),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                minimized: false,
+                maximized: false,
             },
             ProjectWindowSpec {
                 workspace: 2,
                 app: "Terminal".to_string(),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                minimized: false,
+                maximized: false,
             },
         ],
     };
@@ -133,6 +166,23 @@ pub fn write_starter_recipe(dir: &Path, force: bool) -> Result<std::path::PathBu
     Ok(path)
 }
 
+pub fn save_project_recipe(dir: &Path, recipe: &ProjectRecipe) -> Result<std::path::PathBuf> {
+    let path = dir.join(".termos.toml");
+    let clean_path = crate::notifications::sanitize_ipc_text(&path.to_string_lossy());
+    if let Ok(meta) = fs::symlink_metadata(&path) {
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            anyhow::bail!("Refusing to write project recipe through symlink or non-regular file {clean_path}");
+        }
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::uid(&meta) != crate::config::current_uid() {
+            anyhow::bail!("Refusing to overwrite project recipe owned by another user {clean_path}");
+        }
+    }
+    let body = toml::to_string_pretty(recipe)?;
+    crate::config::atomic_write_private(&path, body.as_bytes(), 0o644, false)?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +207,29 @@ app = "Terminal"
         assert_eq!(parsed.wallpaper.as_deref(), Some("skyline"));
         assert_eq!(parsed.windows.len(), 2);
         assert_eq!(parsed.windows[1].workspace, 2);
+        assert_eq!(parsed.windows[0].x, None);
+    }
+
+    #[test]
+    fn project_recipe_preserves_window_geometry_and_active_ws() {
+        let recipe = ProjectRecipe {
+            name: "termos".to_string(),
+            wallpaper: Some("alpine".to_string()),
+            active_ws: Some(2),
+            tile: false,
+            windows: vec![ProjectWindowSpec {
+                workspace: 1,
+                app: "Terminal".to_string(),
+                x: Some(0),
+                y: Some(1),
+                w: Some(70),
+                h: Some(16),
+                minimized: false,
+                maximized: false,
+            }],
+        };
+        let raw = toml::to_string_pretty(&recipe).expect("serialize");
+        let parsed: ProjectRecipe = toml::from_str(&raw).expect("deserialize");
+        assert_eq!(parsed, recipe);
     }
 }
