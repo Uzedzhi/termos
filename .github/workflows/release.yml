@@ -6,6 +6,12 @@ on:
       - main
     tags:
       - "v*"
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".gitignore"
+      - "assets/**"
+      - ".github/workflows/ci.yml"
 
 concurrency:
   group: release-${{ github.ref }}
