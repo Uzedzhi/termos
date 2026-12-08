@@ -32,7 +32,7 @@ pub fn draw_settings_view(frame: &mut Frame, app: &mut App, area: Rect) {
             Constraint::Length(1), // Header ribbon
             Constraint::Length(1), // Hairline
             Constraint::Length(6), // Theme preset cards
-            Constraint::Length(4), // Wallpaper selector
+            Constraint::Length(5), // Wallpaper selector
             Constraint::Length(4), // Code Editor selector
             Constraint::Min(5),    // Workspace actions + System info
         ])
