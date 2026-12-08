@@ -68,7 +68,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         format!("…{tail}")
     };
     let query = if app.launcher_query.is_empty() {
-        Span::styled("Search installed & built-in apps...", Style::default().fg(pal.fg_muted))
+        Span::styled("Search apps", Style::default().fg(pal.fg_muted))
     } else {
         Span::styled(format!("{q_shown}_"), Style::default().fg(pal.fg).add_modifier(Modifier::BOLD))
     };
@@ -285,7 +285,7 @@ pub fn draw_help_modal(frame: &mut Frame, app: &mut App, area: Rect) {
         ("Alt+B / Alt+V", "Cycle hi-res wallpaper / Clipboard history"),
         ("Store: Enter / r / u", "Install or Open / Update / Uninstall"),
         ("Yazi: Enter / t", "Open file in Code / Open folder in Terminal"),
-        ("Ctrl+Q / × Quit", "Quit TermOS cleanly (top-right button)"),
+        ("Ctrl+Q / ⌽", "Quit TermOS cleanly (top-right power icon)"),
     ];
     let lines: Vec<Line> = rows
         .iter()
