@@ -80,7 +80,7 @@ fn draw_telemetry_ribbon(frame: &mut Frame, app: &mut App, area: Rect) {
     };
 
     let mut left = vec![
-        Span::styled(" ◈ ", Style::default().fg(theme::FG).add_modifier(Modifier::BOLD)),
+        Span::styled(" ", Style::default()),
         Span::styled(
             app.git.repo_name.clone(),
             Style::default().fg(theme::FG).add_modifier(Modifier::BOLD),
@@ -211,7 +211,7 @@ fn draw_changes_pane(frame: &mut Frame, app: &mut App, area: Rect) {
                 Style::default().fg(theme::FG_DIM),
             )),
             Line::from(Span::styled(
-                "   Press 2 for ◉ Graph history.",
+                "   Press 2 for Graph history",
                 Style::default().fg(theme::FG_MUTED),
             )),
         ];
