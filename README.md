@@ -6,7 +6,7 @@
   <a href="https://github.com/wolferd-wolf/termos/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wolferd-wolf/termos/ci.yml?branch=main&style=flat-square&label=CI&labelColor=151924" alt="CI" /></a>
   <a href="https://github.com/wolferd-wolf/termos/releases"><img src="https://img.shields.io/badge/version-0.3.5-a3be8c?style=flat-square&labelColor=151924" alt="Version 0.3.5" /></a>
   <img src="https://img.shields.io/badge/rust-2024-eceff4?style=flat-square&labelColor=151924" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20(partial)-88c0d0?style=flat-square&labelColor=151924" alt="Linux, macOS partial" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-88c0d0?style=flat-square&labelColor=151924" alt="Linux and macOS" />
   <img src="https://img.shields.io/badge/license-Apache--2.0-81a1c1?style=flat-square&labelColor=151924" alt="Apache-2.0 License" />
 </p>
 
@@ -30,7 +30,7 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 
 - **Window Manager & 4 Workspaces** — Drag, resize, minimize, true edge-to-edge fullscreen (`Alt+Z` / `Alt+Up`, hiding top bar & dock), auto-tile (`Alt+G`), half-screen snap (`Alt+Left` / `Alt+Right`), cycle windows (`Alt+Tab`), switch workspaces (`Alt+1`–`4`), and move the focused window between workspaces (`Alt+Shift+1`–`4`).
 - **Command Palette (`Ctrl+K`)** — Searchable command modal with 34 instant actions across themes, wallpapers, Code editor switching, window tiling/snapping/fullscreen/workspace moves, built-in apps, and modals.
-- **Clickable Quick Settings Tray** — Click the top-right status bar for a compact popover with live audio volume/mute controls (`wpctl`/`pactl`), 1-click theme switching, 1-click wallpaper presets, and shortcuts to the Command Palette & Settings.
+- **Clickable Quick Settings Tray** — Click the top-right status bar for a compact popover with live audio volume/mute controls (`wpctl`/`pactl` on Linux, `osascript` on macOS), 1-click theme switching, 1-click wallpaper presets, and shortcuts to the Command Palette & Settings.
 - **True-Pixel Kitty Graphics & Hi-Res Wallpaper Engine** — Auto-detects **Kitty, Ghostty, and WezTerm** to render custom `.png`/`.jpg`/`.webp` wallpapers at native pixel resolution behind TUI windows (`z=-1`), while using a 2×2 Quadrant sub-pixel renderer (`▖▗▘▙▚▛▜▝▞▟`) for `Alpine`, `Nebula`, `Minimal`, and custom images, a live digital-rain `Matrix` preset, plus razor-sharp 2×4 Braille (8 subpixels/cell) `Contour` and `Starfield` presets in any terminal.
 - **Files (Yazi) ↔ Code ↔ Terminal Flow** — Uses [Yazi](https://yazi-rs.github.io/) for file management. Press `Enter` on a file in Yazi to open it in your chosen Code editor, or press `t` on a folder to open a fresh Terminal tab directly in that directory.
 - **Switchable Code Editors** — Choose between **Helix (`hx`)**, **Neovim (`nvim`)**, and **Micro (`micro`)** on first launch, and switch live at any time via `Alt+Shift+C`, `Ctrl+K`, the **`⇄ Switch`** titlebar button, Settings (`Alt+,`), or the Store.
@@ -40,16 +40,16 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 - **Native Built-in Apps** — Multi-tab & split **Terminal** (`Alt+T`), visual **Git Workbench** (`Alt+I`), **System Monitor** with CPU/RAM/ports/process management (`Alt+M`), persistent Markdown **Notes** (`Alt+N`), and **Herdr AI** workspace (`Alt+A`).
 - **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, Quick Settings popover, and clock.
 - **Auto-Update Notifications & Compact Toasts** — Checks GitHub Releases in the background on startup and shows a compact clickable notification toast to install the latest release automatically.
-- **Low-CPU / Low-RAM Engine** — Event-driven redraw loop (~5.5 MB RSS, <1% idle CPU), lazy System Monitor `/proc`/`ss` polling, and zero-allocation cached wallpaper rendering.
+- **Low-CPU / Low-RAM Engine** — Event-driven redraw loop (~5.5 MB RSS, <1% idle CPU), lazy System Monitor polling, and cached 20 FPS animated wallpaper rendering.
 - **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Grid (`Ctrl+P`), Command Palette (`Ctrl+K`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
 
 ### Platform support
 
 | Area | Linux | macOS |
 | :--- | :---: | :---: |
-| Window manager, terminal, Git, Notes, Store, wallpapers | Yes | Builds and runs; not exercised beyond CI build and unit tests |
-| System Monitor and top-bar telemetry (CPU, RAM, ports, battery, network, uptime) | Yes | Not implemented yet (reads Linux `/proc`, `/sys` and `ss`) |
-| Audio tray controls (`wpctl` / `pactl`) | Yes | Not implemented yet |
+| Window manager, terminal, Git, Notes, Store, wallpapers | Yes | Yes |
+| System Monitor and top-bar telemetry (CPU, RAM, ports, battery, network, uptime) | Yes | Yes |
+| Audio tray controls | Yes (`wpctl` / `pactl`) | Yes (`osascript`) |
 
 ---
 
