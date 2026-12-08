@@ -139,7 +139,7 @@ fn draw_store(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
-                "DEV & AI STORE   ",
+                "Dev & AI Store   ",
                 Style::default()
                     .fg(theme::FG)
                     .add_modifier(Modifier::BOLD),
@@ -171,7 +171,7 @@ fn draw_store(frame: &mut Frame, app: &mut App, area: Rect) {
         if app.store_search_active {
             " / _".to_string()
         } else {
-            " / Search packages...".to_string()
+            " / Search".to_string()
         }
     } else if app.store_search_active {
         format!(" / {q_shown}_")
@@ -274,7 +274,7 @@ fn draw_store(frame: &mut Frame, app: &mut App, area: Rect) {
         } else if failed {
             Span::styled("✕ Failed    ", Style::default().fg(theme::RED).bg(bg))
         } else if entry.kind == EntryKind::Pack {
-            Span::styled("◈ Bundle    ", Style::default().fg(theme::AMBER).bg(bg))
+            Span::styled("○ Bundle    ", Style::default().fg(theme::AMBER).bg(bg))
         } else {
             Span::styled("○ Available ", Style::default().fg(theme::FG_MUTED).bg(bg))
         };
