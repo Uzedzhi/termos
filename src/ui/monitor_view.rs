@@ -82,7 +82,7 @@ fn draw_telemetry_cards(frame: &mut Frame, app: &App, area: Rect) {
         };
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" ◈ CPU  ", Style::default().fg(pal.fg_dim)),
+                Span::styled(" CPU  ", Style::default().fg(pal.fg_dim)),
                 Span::styled(
                     format!("{cpu_pct:>3}%"),
                     Style::default().fg(cpu_color).add_modifier(Modifier::BOLD),
@@ -129,7 +129,7 @@ fn draw_telemetry_cards(frame: &mut Frame, app: &App, area: Rect) {
         let tot_gb = app.telemetry.mem_total_mb as f64 / 1024.0;
         frame.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" ◫ RAM  ", Style::default().fg(pal.fg_dim)),
+                Span::styled(" RAM  ", Style::default().fg(pal.fg_dim)),
                 Span::styled(
                     format!("{mem_pct:>3}%"),
                     Style::default().fg(mem_color).add_modifier(Modifier::BOLD),
@@ -168,7 +168,7 @@ fn draw_telemetry_cards(frame: &mut Frame, app: &App, area: Rect) {
 
     let lines = vec![
         Line::from(vec![
-            Span::styled(" ▤ Disk ", Style::default().fg(pal.fg_dim)),
+            Span::styled(" Disk ", Style::default().fg(pal.fg_dim)),
             Span::styled(bar, Style::default().fg(pal.accent)),
             Span::styled(format!(" {disk_pct}%"), Style::default().fg(pal.fg)),
         ]),
@@ -180,7 +180,7 @@ fn draw_telemetry_cards(frame: &mut Frame, app: &App, area: Rect) {
             ),
         ]),
         Line::from(vec![
-            Span::styled(" ◉ Load ", Style::default().fg(pal.fg_dim)),
+            Span::styled(" Load ", Style::default().fg(pal.fg_dim)),
             Span::styled(format!("{l1:.2} {l5:.2} {l15:.2}"), Style::default().fg(pal.fg)),
         ]),
         Line::from(vec![
@@ -194,8 +194,8 @@ fn draw_telemetry_cards(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_monitor_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
     let pal = theme::palette();
     let tabs = [
-        (0usize, format!(" ◫ Processes ({}) ", app.telemetry.processes.len())),
-        (1usize, format!(" ◉ Open Ports ({}) ", app.telemetry.ports.len())),
+        (0usize, format!(" Processes ({}) ", app.telemetry.processes.len())),
+        (1usize, format!(" Open Ports ({}) ", app.telemetry.ports.len())),
     ];
     let mut x = area.x + 1;
     let right_edge = area.x.saturating_add(area.width);
@@ -238,7 +238,7 @@ fn draw_monitor_tabs(frame: &mut Frame, app: &mut App, area: Rect) {
             format!("…{tail}")
         };
         let text = if app.monitor_query.is_empty() && !app.monitor_search_active {
-            " / Filter processes...".to_string()
+            " / Filter".to_string()
         } else if app.monitor_search_active {
             format!(" / {q_shown}▏")
         } else {
@@ -278,7 +278,7 @@ fn draw_processes_table(frame: &mut Frame, app: &mut App, area: Rect) {
     // Column header
     let hdr = Line::from(vec![
         Span::styled(
-            format!("   {:<8} {:<24} {:<7} {:<8} {:>9}", "PID", "PROCESS", "STATE", "THREADS", "MEMORY"),
+            format!("   {:<8} {:<24} {:<7} {:<8} {:>9}", "PID", "Process", "State", "Threads", "Memory"),
             Style::default().fg(pal.fg_muted).add_modifier(Modifier::BOLD),
         ),
     ]);
@@ -324,7 +324,7 @@ fn draw_processes_table(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Paragraph::new(line), row_rect);
 
         // Right-aligned Kill button
-        let kill_lbl = " ✕ Kill ";
+        let kill_lbl = " Kill ";
         let kw = kill_lbl.chars().count() as u16;
         if area.width > 64 {
             let kr = Rect::new(area.x + area.width - kw - 1, y, kw, 1);
@@ -347,7 +347,7 @@ fn draw_ports_table(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 
     let hdr = Line::from(Span::styled(
-        format!("   {:<8} {:<8} {:<20} {:<20} {:<8}", "PROTO", "PORT", "ADDRESS", "PROCESS", "PID"),
+        format!("   {:<8} {:<8} {:<20} {:<20} {:<8}", "Proto", "Port", "Address", "Process", "PID"),
         Style::default().fg(pal.fg_muted).add_modifier(Modifier::BOLD),
     ));
     frame.render_widget(Paragraph::new(hdr), Rect::new(area.x, area.y, area.width, 1));
@@ -397,7 +397,7 @@ fn draw_ports_table(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Paragraph::new(line), row_rect);
 
         if let Some(pid) = entry.pid {
-            let kill_lbl = " ✕ Kill ";
+            let kill_lbl = " Kill ";
             let kw = kill_lbl.chars().count() as u16;
             if area.width > 68 {
                 let kr = Rect::new(area.x + area.width - kw - 1, y, kw, 1);
