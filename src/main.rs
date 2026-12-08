@@ -279,20 +279,24 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
 
     let tick_rate = Duration::from_millis(cfg.general.tick_ms.clamp(50, 5_000));
     let mut last_tick = Instant::now();
+    let mut needs_redraw = true;
 
     let run_result = (|| -> Result<()> {
         loop {
             if SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
             }
-            if let Err(e) = terminal.draw(|frame| ui::draw(frame, &mut app)) {
-                if e.kind() == io::ErrorKind::Interrupted {
-                    continue;
+            if needs_redraw {
+                if let Err(e) = terminal.draw(|frame| ui::draw(frame, &mut app)) {
+                    if e.kind() == io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    if e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5) {
+                        break;
+                    }
+                    return Err(e.into());
                 }
-                if e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5) {
-                    break;
-                }
-                return Err(e.into());
+                needs_redraw = false;
             }
 
             let timeout = tick_rate
@@ -309,11 +313,17 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                     match event::read() {
                         Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                             app.handle_key(key);
+                            needs_redraw = true;
                         }
                         Ok(Event::Mouse(mouse)) => {
                             app.handle_mouse(mouse);
+                            needs_redraw = true;
                         }
-                        Ok(Event::Paste(text)) => app.handle_paste(text),
+                        Ok(Event::Paste(text)) => {
+                            app.handle_paste(text);
+                            needs_redraw = true;
+                        }
+                        Ok(Event::Resize(_, _)) => needs_redraw = true,
                         Ok(_) => {}
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => break,
                         Err(_) => return Ok(()),
@@ -328,7 +338,8 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                     && !app.should_quit
                     && !SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
                 {
-                    let wait_ms = timeout.as_millis().min(50) as i32;
+                    let max_wait = if app.has_active_pty() { 33 } else { 500 };
+                    let wait_ms = timeout.as_millis().min(max_wait) as i32;
                     match poll_stdin(wait_ms) {
                         StdinPoll::HungUp => break,
                         StdinPoll::Timeout => {}
@@ -339,11 +350,17 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                                 match event::read() {
                                     Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                                         app.handle_key(key);
+                                        needs_redraw = true;
                                     }
                                     Ok(Event::Mouse(mouse)) => {
                                         app.handle_mouse(mouse);
+                                        needs_redraw = true;
                                     }
-                                    Ok(Event::Paste(text)) => app.handle_paste(text),
+                                    Ok(Event::Paste(text)) => {
+                                        app.handle_paste(text);
+                                        needs_redraw = true;
+                                    }
+                                    Ok(Event::Resize(_, _)) => needs_redraw = true,
                                     Ok(_) => {}
                                     Err(e) if e.kind() == io::ErrorKind::Interrupted => break,
                                     Err(_) => return Ok(()),
@@ -364,11 +381,17 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                 Ok(true) => match event::read() {
                     Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => {
                         app.handle_key(key);
+                        needs_redraw = true;
                     }
                     Ok(Event::Mouse(mouse)) => {
                         app.handle_mouse(mouse);
+                        needs_redraw = true;
                     }
-                    Ok(Event::Paste(text)) => app.handle_paste(text),
+                    Ok(Event::Paste(text)) => {
+                        app.handle_paste(text);
+                        needs_redraw = true;
+                    }
+                    Ok(Event::Resize(_, _)) => needs_redraw = true,
                     Ok(_) => {}
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
@@ -378,9 +401,13 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                 Err(_) => break,
             }
 
+            if app.any_pty_dirty() {
+                needs_redraw = true;
+            }
             if last_tick.elapsed() >= tick_rate {
                 app.on_tick();
                 last_tick = Instant::now();
+                needs_redraw = true;
             }
 
             if app.should_quit || SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
