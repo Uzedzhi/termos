@@ -40,7 +40,7 @@ pub fn draw_notes_v2(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if app.notes_saved_flash > 0 {
         Span::styled("● Saved", Style::default().fg(theme::GREEN))
     } else {
-        Span::styled("✓ Auto-saved", Style::default().fg(pal.fg_muted))
+        Span::styled("Auto-saved", Style::default().fg(pal.fg_muted))
     };
     let done_count = app
         .notes_lines
@@ -70,7 +70,7 @@ pub fn draw_notes_v2(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(" ▤ ", Style::default().fg(pal.accent)),
+            Span::styled(" ", Style::default()),
             Span::styled(
                 active_name,
                 Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
@@ -141,7 +141,7 @@ pub fn draw_notes_v2(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::styled(if active { "▌" } else { " " }, Style::default().fg(pal.accent).bg(bg)),
-                Span::styled(" ▤ ", Style::default().fg(if active { pal.accent } else { pal.fg_muted }).bg(bg)),
+                Span::styled(" ", Style::default().bg(bg)),
                 Span::styled(
                     label,
                     Style::default()
