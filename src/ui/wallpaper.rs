@@ -193,36 +193,71 @@ pub fn draw_pixel_wallpaper(
         _ => {}
     }
 
-    // High-resolution 2x2 Quadrant renderer (4 subpixels per character cell)
+    // High-resolution 2x2 Quadrant renderer with reusable scratch & cell cache (zero steady-state allocs)
+    #[derive(Default)]
+    struct QuadCache {
+        key: (String, usize, usize, u64, u16),
+        pixels: Vec<Vec<Color>>,
+        cells: Vec<(&'static str, Color, Color)>,
+    }
+    static QUAD_CACHE: std::sync::OnceLock<std::sync::Mutex<QuadCache>> = std::sync::OnceLock::new();
+
     let pw = w * 2;
     let ph = h * 2;
-    let mut pixels = vec![vec![SKY_TOP; pw]; ph];
+    let tick_key = match kind {
+        WallpaperKind::Minimal | WallpaperKind::Custom(_) => 0,
+        _ => tick,
+    };
+    let cpu_key = if matches!(kind, WallpaperKind::Alpine) { cpu_pct } else { 0 };
+    let key = (kind.id_string(), w, h, tick_key, cpu_key);
 
-    match kind {
-        WallpaperKind::Alpine => paint_alpine(&mut pixels, pw, ph, tick, cpu_pct),
-        WallpaperKind::Minimal => paint_minimal(&mut pixels, pw, ph),
-        WallpaperKind::Nebula => paint_nebula(&mut pixels, pw, ph, tick),
-        WallpaperKind::Custom(path) => {
-            if !paint_custom_image(&mut pixels, pw, ph, path) {
-                paint_alpine(&mut pixels, pw, ph, tick, cpu_pct);
+    let cache = QUAD_CACHE.get_or_init(|| std::sync::Mutex::new(QuadCache::default()));
+    let Ok(mut qc_guard) = cache.lock() else { return; };
+    let qc = &mut *qc_guard;
+
+    if qc.key != key || qc.cells.len() != w * h {
+        if qc.pixels.len() < ph {
+            qc.pixels.resize_with(ph, Vec::new);
+        }
+        qc.pixels.truncate(ph);
+        for row in &mut qc.pixels {
+            row.resize(pw, SKY_TOP);
+        }
+        match kind {
+            WallpaperKind::Alpine => paint_alpine(&mut qc.pixels, pw, ph, tick, cpu_pct),
+            WallpaperKind::Minimal => paint_minimal(&mut qc.pixels, pw, ph),
+            WallpaperKind::Nebula => paint_nebula(&mut qc.pixels, pw, ph, tick),
+            WallpaperKind::Custom(path) => {
+                if !paint_custom_image(&mut qc.pixels, pw, ph, path) {
+                    paint_alpine(&mut qc.pixels, pw, ph, tick, cpu_pct);
+                }
+            }
+            WallpaperKind::Contour | WallpaperKind::Starfield | WallpaperKind::Matrix => unreachable!(),
+        }
+        qc.cells.clear();
+        qc.cells.reserve(w * h);
+        for row in 0..h {
+            let y0 = row * 2;
+            let y1 = (y0 + 1).min(ph - 1);
+            for col in 0..w {
+                let x0 = col * 2;
+                let x1 = (x0 + 1).min(pw - 1);
+                qc.cells.push(quadrant_cell(
+                    qc.pixels[y0][x0],
+                    qc.pixels[y0][x1],
+                    qc.pixels[y1][x0],
+                    qc.pixels[y1][x1],
+                ));
             }
         }
-        WallpaperKind::Contour | WallpaperKind::Starfield | WallpaperKind::Matrix => unreachable!(),
+        qc.key = key;
     }
 
     let buf = frame.buffer_mut();
     for row in 0..h {
-        let y0 = row * 2;
-        let y1 = (y0 + 1).min(ph - 1);
+        let base = row * w;
         for col in 0..w {
-            let x0 = col * 2;
-            let x1 = (x0 + 1).min(pw - 1);
-            let (sym, fg, bg) = quadrant_cell(
-                pixels[y0][x0],
-                pixels[y0][x1],
-                pixels[y1][x0],
-                pixels[y1][x1],
-            );
+            let (sym, fg, bg) = qc.cells[base + col];
             if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
                 cell.set_symbol(sym).set_style(Style::default().fg(fg).bg(bg));
             }
