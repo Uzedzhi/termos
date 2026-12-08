@@ -134,7 +134,24 @@ pub fn discover_custom_wallpapers() -> Vec<PathBuf> {
     out
 }
 
-/// Living monochrome pixel-art wallpapers + custom image loader rendered via half-blocks (`▀`).
+#[derive(Clone, Copy)]
+struct CachedCell {
+    ch: char,
+    fg: Color,
+    bg: Color,
+}
+
+#[derive(Default)]
+struct WallpaperCellCache {
+    key: (String, usize, usize, u64, u16),
+    alpine_base_size: (usize, usize),
+    alpine_base_pixels: Vec<Vec<Color>>,
+    alpine_obs_pos: Option<(usize, usize)>,
+    pixels: Vec<Vec<Color>>,
+    cells: Vec<CachedCell>,
+}
+
+/// Living monochrome pixel-art wallpapers + custom image loader rendered via cached cells.
 pub fn draw_pixel_wallpaper(
     frame: &mut Frame,
     area: Rect,
@@ -176,90 +193,140 @@ pub fn draw_pixel_wallpaper(
         }
     }
 
-    // Ultra-crisp 2x4 Braille presets (8 subpixels per character cell)
-    match kind {
-        WallpaperKind::Contour => {
-            draw_braille_contour(frame, area, tick);
-            return;
-        }
-        WallpaperKind::Starfield => {
-            draw_braille_starfield(frame, area, tick);
-            return;
-        }
-        WallpaperKind::Matrix => {
-            draw_matrix_wallpaper(frame, area, tick, cpu_pct);
-            return;
-        }
-        _ => {}
-    }
+    // Unified cell cache across ALL presets (Braille, Matrix, Quadrant, Custom) so mouse moves,
+    // window drags, typing, and PTY bursts never recompute wallpaper geometry.
+    static CELL_CACHE: std::sync::OnceLock<std::sync::Mutex<WallpaperCellCache>> =
+        std::sync::OnceLock::new();
 
-    // High-resolution 2x2 Quadrant renderer with reusable scratch & cell cache (zero steady-state allocs)
-    #[derive(Default)]
-    struct QuadCache {
-        key: (String, usize, usize, u64, u16),
-        pixels: Vec<Vec<Color>>,
-        cells: Vec<(&'static str, Color, Color)>,
-    }
-    static QUAD_CACHE: std::sync::OnceLock<std::sync::Mutex<QuadCache>> = std::sync::OnceLock::new();
-
-    let pw = w * 2;
-    let ph = h * 2;
     let tick_key = match kind {
         WallpaperKind::Minimal | WallpaperKind::Custom(_) => 0,
-        _ => tick,
+        WallpaperKind::Alpine => tick / 2,
+        WallpaperKind::Nebula | WallpaperKind::Contour => tick / 4,
+        WallpaperKind::Starfield => tick / 6,
+        WallpaperKind::Matrix => tick,
     };
-    let cpu_key = if matches!(kind, WallpaperKind::Alpine) { cpu_pct } else { 0 };
+    let cpu_key = match kind {
+        WallpaperKind::Alpine => u16::from(cpu_pct > 40),
+        WallpaperKind::Matrix => u16::from(cpu_pct >= 65),
+        _ => 0,
+    };
     let key = (kind.id_string(), w, h, tick_key, cpu_key);
 
-    let cache = QUAD_CACHE.get_or_init(|| std::sync::Mutex::new(QuadCache::default()));
+    let cache = CELL_CACHE.get_or_init(|| std::sync::Mutex::new(WallpaperCellCache::default()));
     let Ok(mut qc_guard) = cache.lock() else { return; };
     let qc = &mut *qc_guard;
 
     if qc.key != key || qc.cells.len() != w * h {
-        if qc.pixels.len() < ph {
-            qc.pixels.resize_with(ph, Vec::new);
-        }
-        qc.pixels.truncate(ph);
-        for row in &mut qc.pixels {
-            row.resize(pw, SKY_TOP);
-        }
-        match kind {
-            WallpaperKind::Alpine => paint_alpine(&mut qc.pixels, pw, ph, tick, cpu_pct),
-            WallpaperKind::Minimal => paint_minimal(&mut qc.pixels, pw, ph),
-            WallpaperKind::Nebula => paint_nebula(&mut qc.pixels, pw, ph, tick),
-            WallpaperKind::Custom(path) => {
-                if !paint_custom_image(&mut qc.pixels, pw, ph, path) {
-                    paint_alpine(&mut qc.pixels, pw, ph, tick, cpu_pct);
-                }
-            }
-            WallpaperKind::Contour | WallpaperKind::Starfield | WallpaperKind::Matrix => unreachable!(),
-        }
         qc.cells.clear();
         qc.cells.reserve(w * h);
-        for row in 0..h {
-            let y0 = row * 2;
-            let y1 = (y0 + 1).min(ph - 1);
-            for col in 0..w {
-                let x0 = col * 2;
-                let x1 = (x0 + 1).min(pw - 1);
-                qc.cells.push(quadrant_cell(
-                    qc.pixels[y0][x0],
-                    qc.pixels[y0][x1],
-                    qc.pixels[y1][x0],
-                    qc.pixels[y1][x1],
-                ));
+
+        match kind {
+            WallpaperKind::Contour => render_braille_contour(&mut qc.cells, w, h, tick_key),
+            WallpaperKind::Starfield => render_braille_starfield(&mut qc.cells, w, h, tick_key),
+            WallpaperKind::Matrix => render_matrix_wallpaper(&mut qc.cells, w, h, tick, cpu_pct),
+            WallpaperKind::Alpine
+            | WallpaperKind::Minimal
+            | WallpaperKind::Nebula
+            | WallpaperKind::Custom(_) => {
+                let pw = w * 2;
+                let ph = h * 2;
+                if qc.pixels.len() < ph {
+                    qc.pixels.resize_with(ph, Vec::new);
+                }
+                qc.pixels.truncate(ph);
+                for row in &mut qc.pixels {
+                    row.resize(pw, SKY_TOP);
+                }
+                match kind {
+                    WallpaperKind::Alpine => {
+                        if qc.alpine_base_size != (pw, ph) {
+                            if qc.alpine_base_pixels.len() < ph {
+                                qc.alpine_base_pixels.resize_with(ph, Vec::new);
+                            }
+                            qc.alpine_base_pixels.truncate(ph);
+                            for row in &mut qc.alpine_base_pixels {
+                                row.resize(pw, SKY_TOP);
+                            }
+                            qc.alpine_obs_pos =
+                                paint_alpine_static(&mut qc.alpine_base_pixels, pw, ph);
+                            qc.alpine_base_size = (pw, ph);
+                        }
+                        for (dst, src) in qc.pixels.iter_mut().zip(qc.alpine_base_pixels.iter()) {
+                            dst.copy_from_slice(src);
+                        }
+                        paint_alpine_animated(
+                            &mut qc.pixels,
+                            pw,
+                            ph,
+                            tick_key,
+                            cpu_pct > 40,
+                            qc.alpine_obs_pos,
+                        );
+                    }
+                    WallpaperKind::Minimal => paint_minimal(&mut qc.pixels, pw, ph),
+                    WallpaperKind::Nebula => paint_nebula(&mut qc.pixels, pw, ph, tick_key),
+                    WallpaperKind::Custom(path) => {
+                        if !paint_custom_image(&mut qc.pixels, pw, ph, path) {
+                            if qc.alpine_base_size != (pw, ph) {
+                                if qc.alpine_base_pixels.len() < ph {
+                                    qc.alpine_base_pixels.resize_with(ph, Vec::new);
+                                }
+                                qc.alpine_base_pixels.truncate(ph);
+                                for row in &mut qc.alpine_base_pixels {
+                                    row.resize(pw, SKY_TOP);
+                                }
+                                qc.alpine_obs_pos =
+                                    paint_alpine_static(&mut qc.alpine_base_pixels, pw, ph);
+                                qc.alpine_base_size = (pw, ph);
+                            }
+                            for (dst, src) in qc.pixels.iter_mut().zip(qc.alpine_base_pixels.iter())
+                            {
+                                dst.copy_from_slice(src);
+                            }
+                            paint_alpine_animated(
+                                &mut qc.pixels,
+                                pw,
+                                ph,
+                                tick / 2,
+                                cpu_pct > 40,
+                                qc.alpine_obs_pos,
+                            );
+                        }
+                    }
+                    WallpaperKind::Contour
+                    | WallpaperKind::Starfield
+                    | WallpaperKind::Matrix => unreachable!(),
+                }
+                for row in 0..h {
+                    let y0 = row * 2;
+                    let y1 = (y0 + 1).min(ph - 1);
+                    for col in 0..w {
+                        let x0 = col * 2;
+                        let x1 = (x0 + 1).min(pw - 1);
+                        let (ch, fg, bg) = quadrant_cell(
+                            qc.pixels[y0][x0],
+                            qc.pixels[y0][x1],
+                            qc.pixels[y1][x0],
+                            qc.pixels[y1][x1],
+                        );
+                        qc.cells.push(CachedCell { ch, fg, bg });
+                    }
+                }
             }
         }
         qc.key = key;
     }
 
     let buf = frame.buffer_mut();
+    let mut sym = [0u8; 4];
     for row in 0..h {
         let base = row * w;
+        let y = area.y + row as u16;
         for col in 0..w {
-            let (sym, fg, bg) = qc.cells[base + col];
-            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
-                cell.set_symbol(sym).set_style(Style::default().fg(fg).bg(bg));
+            let c = qc.cells[base + col];
+            if let Some(cell) = buf.cell_mut((area.x + col as u16, y)) {
+                cell.set_symbol(c.ch.encode_utf8(&mut sym))
+                    .set_style(Style::default().fg(c.fg).bg(c.bg));
             }
         }
     }
@@ -386,7 +453,9 @@ fn paint_custom_image(pixels: &mut [Vec<Color>], pw: usize, ph: usize, path: &Pa
     ok
 }
 
-fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_pct: u16) {
+/// Paints the static geometry of the Alpine wallpaper (sky, moon, ridges, observatory, lake).
+/// Returns the observatory beacon pixel coordinate if visible.
+fn paint_alpine_static(pixels: &mut [Vec<Color>], pw: usize, ph: usize) -> Option<(usize, usize)> {
     for (y, row) in pixels.iter_mut().enumerate() {
         let t = y as f64 / ph as f64;
         let c = if t < 0.25 {
@@ -397,23 +466,6 @@ fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_
             SKY_LOW
         };
         row.fill(c);
-    }
-
-    // Living starfield with gentle monochrome twinkle
-    let phase = tick / 2;
-    for (y, row) in pixels.iter_mut().enumerate().take(ph * 45 / 100).skip(2) {
-        for (x, pixel) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
-            let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 277;
-            if hash == 0 {
-                let twinkle = (phase + x as u64 + y as u64).is_multiple_of(7);
-                *pixel = if twinkle { GRAY_LIGHT } else { WHITE };
-            } else if hash == 7 {
-                let twinkle = (phase + x as u64).is_multiple_of(9);
-                *pixel = if twinkle { WHITE } else { GRAY_LIGHT };
-            } else if hash == 19 {
-                *pixel = GRAY_MID;
-            }
-        }
     }
 
     let moon_cx = (pw * 74 / 100) as isize;
@@ -490,10 +542,10 @@ fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_
         }
     }
 
-    // Alpine observatory dome with reactive CPU telemetry beacon on the spire
+    // Alpine observatory dome (beacon pixel is animated per-phase)
     let obs_x = pw * 26 / 100;
     let obs_base_y = mid_profile[obs_x];
-    if obs_base_y >= 7 && obs_x >= 4 && obs_x + 5 < pw {
+    let obs_pos = if obs_base_y >= 7 && obs_x >= 4 && obs_x + 5 < pw {
         for dx in 0..=6 {
             let px = obs_x - 3 + dx;
             pixels[obs_base_y - 1][px] = GRAY_LIGHT;
@@ -508,13 +560,10 @@ fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_
             pixels[obs_base_y - 4][px] = SILVER;
         }
         pixels[obs_base_y - 5][obs_x] = GRAY_LIGHT;
-        let blink_rate = if cpu_pct > 40 { 2 } else { 5 };
-        pixels[obs_base_y - 6][obs_x] = if tick.is_multiple_of(blink_rate) {
-            WHITE
-        } else {
-            GRAY_MID
-        };
-    }
+        Some((obs_x, obs_base_y - 6))
+    } else {
+        None
+    };
 
     for x in 0..pw {
         let nx = x as f64 / pw as f64;
@@ -526,37 +575,105 @@ fn paint_alpine(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64, cpu_
         }
     }
 
-    // Living moonlight lake shimmer
+    // Static lake base and ridge reflection
     let (sky_and_peaks, lake) = pixels.split_at_mut(horizon);
     for (dy, row) in lake.iter_mut().enumerate() {
         let mirror_y = horizon.saturating_sub(1 + (dy * 2 / 3));
+        let base = if dy == 0 {
+            GRAY_MID
+        } else if dy.is_multiple_of(3) {
+            LAKE_RIPPLE
+        } else {
+            LAKE_DARK
+        };
         for (x, pixel) in row.iter_mut().enumerate() {
-            let base = if dy == 0 {
-                GRAY_MID
-            } else if dy.is_multiple_of(3) {
-                LAKE_RIPPLE
-            } else {
-                LAKE_DARK
-            };
-            let dist_moon = (x as isize - moon_cx).abs();
-            let shimmer_w = 2 + (dy as isize / 3);
-            let wave = (x + dy * 3 + ((tick / 2) % 5) as usize).is_multiple_of(5);
-            if dist_moon <= shimmer_w && dy.is_multiple_of(2) && !wave {
-                *pixel = if dist_moon <= 1 { SILVER } else { GRAY_MID };
-            } else if mirror_y < horizon && sky_and_peaks[mirror_y][x] == RIDGE_MID && dy < 8 {
+            if mirror_y < horizon && sky_and_peaks[mirror_y][x] == RIDGE_MID && dy < 8 {
                 *pixel = LAKE_REFLECT;
             } else {
                 *pixel = base;
             }
         }
     }
+
+    obs_pos
 }
 
-fn draw_matrix_wallpaper(frame: &mut Frame, area: Rect, tick: u64, cpu_pct: u16) {
+/// Overlays only the animated details (star twinkle, observatory beacon, lake shimmer) onto Alpine.
+fn paint_alpine_animated(
+    pixels: &mut [Vec<Color>],
+    pw: usize,
+    ph: usize,
+    phase: u64,
+    cpu_high: bool,
+    obs_pos: Option<(usize, usize)>,
+) {
+    // Living starfield with gentle monochrome twinkle (only on unoccluded sky pixels)
+    for (y, row) in pixels.iter_mut().enumerate().take(ph * 45 / 100).skip(2) {
+        for (x, pixel) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
+            if !matches!(*pixel, SKY_TOP | SKY_MID | SKY_LOW) {
+                continue;
+            }
+            let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 277;
+            if hash == 0 {
+                let twinkle = (phase + x as u64 + y as u64).is_multiple_of(7);
+                *pixel = if twinkle { GRAY_LIGHT } else { WHITE };
+            } else if hash == 7 {
+                let twinkle = (phase + x as u64).is_multiple_of(9);
+                *pixel = if twinkle { WHITE } else { GRAY_LIGHT };
+            } else if hash == 19 {
+                *pixel = GRAY_MID;
+            }
+        }
+    }
+
+    // Reactive CPU telemetry beacon on the observatory spire
+    if let Some((bx, by)) = obs_pos {
+        let blink_rate = if cpu_high { 2 } else { 4 };
+        pixels[by][bx] = if phase.is_multiple_of(blink_rate) {
+            WHITE
+        } else {
+            GRAY_MID
+        };
+    }
+
+    // Living moonlight lake shimmer (confined to the narrow shimmer band under the moon)
+    let horizon = ph * 68 / 100;
+    let moon_cx = (pw * 74 / 100) as isize;
+    let wave_off = (phase % 5) as usize;
+    for (dy, row) in pixels.iter_mut().skip(horizon).enumerate() {
+        if !dy.is_multiple_of(2) {
+            continue;
+        }
+        let shimmer_w = 2 + (dy as isize / 3);
+        let x_start = (moon_cx - shimmer_w).max(0) as usize;
+        let x_end = (moon_cx + shimmer_w).min(pw.saturating_sub(1) as isize) as usize;
+        for (x, pixel) in row.iter_mut().enumerate().take(x_end + 1).skip(x_start) {
+            let wave = (x + dy * 3 + wave_off).is_multiple_of(5);
+            if !wave {
+                let dist_moon = (x as isize - moon_cx).abs();
+                *pixel = if dist_moon <= 1 { SILVER } else { GRAY_MID };
+            }
+        }
+    }
+}
+
+fn render_matrix_wallpaper(
+    cells: &mut Vec<CachedCell>,
+    w: usize,
+    h: usize,
+    tick: u64,
+    cpu_pct: u16,
+) {
     const GLYPHS: &[u8] = b"0123456789ABCDEFabcdef.:+*#@$%";
-    let (w, h) = (area.width as usize, area.height as usize);
-    let buf = frame.buffer_mut();
     let boost = if cpu_pct >= 65 { 1 } else { 0 };
+    cells.resize(
+        w * h,
+        CachedCell {
+            ch: ' ',
+            fg: SKY_TOP,
+            bg: SKY_TOP,
+        },
+    );
 
     for col in 0..w {
         let seed = (col as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xbf58_476d_1ce4_e5b9;
@@ -565,26 +682,26 @@ fn draw_matrix_wallpaper(frame: &mut Frame, area: Rect, tick: u64, cpu_pct: u16)
         let period = h as isize + len + 6 + ((seed >> 16) % 14) as isize;
         let head = ((tick / step_div + (seed >> 24)) % period as u64) as isize;
 
-        for row in 0..h {
+        let row_start = (head - len + 1).max(0) as usize;
+        let row_end = (head + 1).min(h as isize).max(0) as usize;
+        for row in row_start..row_end {
             let dist = head - row as isize;
-            let (sym, fg) = if dist == 0 {
+            let (ch, fg) = if dist == 0 {
                 let idx = ((tick / 2 + row as u64 + seed) as usize) % GLYPHS.len();
                 (GLYPHS[idx] as char, Color::Rgb(182, 240, 196))
-            } else if dist > 0 && dist < len {
+            } else {
                 let fade = 1.0 - (dist as f32 / len as f32);
                 let idx = ((tick / 6 + row as u64 * 3 + seed) as usize) % GLYPHS.len();
                 let r = (14.0 + fade * 48.0) as u8;
                 let g = (38.0 + fade * 136.0) as u8;
                 let b = (22.0 + fade * 76.0) as u8;
                 (GLYPHS[idx] as char, Color::Rgb(r, g, b))
-            } else {
-                (' ', SKY_TOP)
             };
-            let mut tmp = [0u8; 4];
-            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
-                cell.set_symbol(sym.encode_utf8(&mut tmp))
-                    .set_style(Style::default().fg(fg).bg(SKY_TOP));
-            }
+            cells[row * w + col] = CachedCell {
+                ch,
+                fg,
+                bg: SKY_TOP,
+            };
         }
     }
 }
@@ -596,18 +713,35 @@ const BAYER4: [[i32; 4]; 4] = [
     [15, 7, 13, 5],
 ];
 
-fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, tick: u64) {
-    let t = tick as f32 * 0.035;
-    let (pw_f, ph_f) = (pw.max(1) as f32, ph.max(1) as f32);
+fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, phase: u64) {
+    let t = phase as f32 * 0.14;
+    let inv_pw = 1.0 / pw.max(1) as f32;
+    let inv_ph = 1.0 / ph.max(1) as f32;
+
+    let mut sin_x = Vec::with_capacity(pw);
+    let mut x24 = Vec::with_capacity(pw);
+    let mut dx2 = Vec::with_capacity(pw);
+    for x in 0..pw {
+        let fx = x as f32 * inv_pw;
+        sin_x.push((fx * 3.8 + t * 0.7).sin());
+        x24.push(fx * 2.4 + t * 0.5);
+        let dx = fx - 0.5;
+        dx2.push(dx * dx);
+    }
+
     for (y, row) in pixels.iter_mut().enumerate().take(ph) {
-        let fy = y as f32 / ph_f;
+        let fy = y as f32 * inv_ph;
+        let cos_y = (fy * 3.1 - t * 0.4).cos();
+        let y32 = fy * 3.2;
+        let dy = fy - 0.45;
+        let dy2 = dy * dy;
+        let bayer_row = &BAYER4[y & 3];
         for (x, px) in row.iter_mut().enumerate().take(pw) {
-            let fx = x as f32 / pw_f;
-            let v = (fx * 3.8 + t * 0.7).sin() * (fy * 3.1 - t * 0.4).cos()
-                + 0.65 * (fx * 2.4 - fy * 3.2 + t * 0.5).sin()
-                + 0.45 * ((fx - 0.5).hypot(fy - 0.45) * 6.2 - t * 0.6).cos();
+            let v = sin_x[x] * cos_y
+                + 0.65 * (x24[x] - y32).sin()
+                + 0.45 * ((dx2[x] + dy2).sqrt() * 6.2 - t * 0.6).cos();
             let n = ((v + 2.1) / 4.2).clamp(0.0, 1.0);
-            let d = (BAYER4[y & 3][x & 3] - 8) as f32 * 0.25;
+            let d = (bayer_row[x & 3] - 8) as f32 * 0.25;
             *px = Color::Rgb(
                 (10.0 + n * n * 38.0 + d).clamp(7.0, 62.0) as u8,
                 (11.0 + n * 28.0 + d).clamp(8.0, 52.0) as u8,
@@ -642,10 +776,10 @@ fn color_to_rgb(c: Color) -> (u8, u8, u8) {
 }
 
 /// Choose the optimal 2x2 Unicode quadrant glyph and (fg, bg) colors for 4 subpixels.
-fn quadrant_cell(tl: Color, tr: Color, bl: Color, br: Color) -> (&'static str, Color, Color) {
-    const QUADS: [&str; 16] = [
-        " ", "▘", "▝", "▀", "▖", "▌", "▞", "▛",
-        "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█",
+fn quadrant_cell(tl: Color, tr: Color, bl: Color, br: Color) -> (char, Color, Color) {
+    const QUADS: [char; 16] = [
+        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛',
+        '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
     ];
     let c = [
         color_to_rgb(tl),
@@ -654,14 +788,43 @@ fn quadrant_cell(tl: Color, tr: Color, bl: Color, br: Color) -> (&'static str, C
         color_to_rgb(br),
     ];
     if c[0] == c[1] && c[1] == c[2] && c[2] == c[3] {
-        return (" ", tl, tl);
+        return (' ', tl, tl);
     }
-    let mut best_mask: usize = 3; // default top half-block
+
+    // Fast path: 2 distinct colors -> exact zero-error quadrant mask in O(1).
+    let mut second = None;
+    let mut two_color = true;
+    let mut two_mask = 1usize;
+    for (i, &rgb) in c.iter().enumerate().skip(1) {
+        if rgb == c[0] {
+            two_mask |= 1 << i;
+        } else if let Some(s) = second {
+            if rgb != s {
+                two_color = false;
+                break;
+            }
+        } else {
+            second = Some(rgb);
+        }
+    }
+    if two_color
+        && let Some(s) = second
+    {
+        return (
+            QUADS[two_mask],
+            Color::Rgb(c[0].0, c[0].1, c[0].2),
+            Color::Rgb(s.0, s.1, s.2),
+        );
+    }
+
+    // General path (3-4 distinct colors): masks 1..=7 cover all unique 2-partitions
+    // because mask m and (15 - m) are exact fg/bg complements.
+    let mut best_mask: usize = 3;
     let mut best_err: u64 = u64::MAX;
     let mut best_fg = c[0];
     let mut best_bg = c[2];
 
-    for mask in 1usize..15usize {
+    for mask in 1usize..=7usize {
         let (mut fr, mut fg_sum, mut fb, mut fc) = (0u32, 0u32, 0u32, 0u32);
         let (mut br_sum, mut bg_sum, mut bb, mut bc) = (0u32, 0u32, 0u32, 0u32);
         for (i, &(r, g, b)) in c.iter().enumerate() {
@@ -716,23 +879,44 @@ fn paint_minimal(pixels: &mut [Vec<Color>], pw: usize, ph: usize) {
     }
 }
 
-/// 2x4 Braille topographic contour map (8 subpixels per character cell).
-fn draw_braille_contour(frame: &mut Frame, area: Rect, tick: u64) {
+/// 2x4 Braille topographic contour map (8 subpixels per character cell), rendered into cache.
+fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase_step: u64) {
     const DOT_BITS: [[u8; 2]; 4] = [
         [0x01, 0x08],
         [0x02, 0x10],
         [0x04, 0x20],
         [0x40, 0x80],
     ];
-    let w = area.width as usize;
-    let h = area.height as usize;
-    let bw = (w * 2).max(1) as f64;
-    let bh = (h * 4).max(1) as f64;
-    let phase = (tick as f64) * 0.015;
-    let buf = frame.buffer_mut();
+    let sub_w = w * 2;
+    let sub_h = h * 4;
+    let inv_bw = 8.5 / sub_w.max(1) as f32;
+    let inv_bh = 5.2 / sub_h.max(1) as f32;
+    let phase = (phase_step as f32) * 0.06;
+
+    let mut sin_x = Vec::with_capacity(sub_w);
+    let mut x17 = Vec::with_capacity(sub_w);
+    let mut dx2 = Vec::with_capacity(sub_w);
+    for sx in 0..sub_w {
+        let x = sx as f32 * inv_bw;
+        sin_x.push((x * 0.9 + phase * 0.4).sin());
+        x17.push(x * 1.7 + phase * 0.25);
+        let dx = x - 4.2;
+        dx2.push(dx * dx);
+    }
+
+    let mut cos_y = Vec::with_capacity(sub_h);
+    let mut y13 = Vec::with_capacity(sub_h);
+    let mut dy2 = Vec::with_capacity(sub_h);
+    for sy in 0..sub_h {
+        let y = sy as f32 * inv_bh;
+        cos_y.push((y * 1.1).cos());
+        y13.push(y * 1.3);
+        let dy = y - 2.6;
+        dy2.push(dy * dy);
+    }
 
     for row in 0..h {
-        let fy_cell = row as f64 / h.max(1) as f64;
+        let fy_cell = row as f32 / h.max(1) as f32;
         let bg = Color::Rgb(
             (10.0 + fy_cell * 6.0) as u8,
             (11.0 + fy_cell * 7.0) as u8,
@@ -743,15 +927,20 @@ fn draw_braille_contour(frame: &mut Frame, area: Rect, tick: u64) {
             (54.0 + fy_cell * 28.0) as u8,
             (68.0 + fy_cell * 32.0) as u8,
         );
+        let sy_base = row * 4;
         for col in 0..w {
+            let sx_base = col * 2;
             let mut bits: u8 = 0;
-            for (sy, dot_row) in DOT_BITS.iter().enumerate() {
-                let y = (row * 4 + sy) as f64 / bh * 5.2;
-                for (sx, &dot_bit) in dot_row.iter().enumerate() {
-                    let x = (col * 2 + sx) as f64 / bw * 8.5;
-                    let elev = (x * 0.9 + phase * 0.4).sin() * (y * 1.1).cos()
-                        + 0.55 * (x * 1.7 - y * 1.3 + phase * 0.25).sin()
-                        + 0.35 * ((x - 4.2).hypot(y - 2.6) * 2.1).cos();
+            for (sy_off, dot_row) in DOT_BITS.iter().enumerate() {
+                let sy = sy_base + sy_off;
+                let cy = cos_y[sy];
+                let y13_v = y13[sy];
+                let dy2_v = dy2[sy];
+                for (sx_off, &dot_bit) in dot_row.iter().enumerate() {
+                    let sx = sx_base + sx_off;
+                    let elev = sin_x[sx] * cy
+                        + 0.55 * (x17[sx] - y13_v).sin()
+                        + 0.35 * ((dx2[sx] + dy2_v).sqrt() * 2.1).cos();
                     let band = (elev * 4.2).fract().abs();
                     if band < 0.14 {
                         bits |= dot_bit;
@@ -759,29 +948,22 @@ fn draw_braille_contour(frame: &mut Frame, area: Rect, tick: u64) {
                 }
             }
             let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
-            let mut sym = [0u8; 4];
-            let s = ch.encode_utf8(&mut sym);
-            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
-                cell.set_symbol(s).set_style(Style::default().fg(fg).bg(bg));
-            }
+            cells.push(CachedCell { ch, fg, bg });
         }
     }
 }
 
-/// 2x4 Braille crisp starfield with subtle nebula horizon (8 subpixels per cell).
-fn draw_braille_starfield(frame: &mut Frame, area: Rect, tick: u64) {
+/// 2x4 Braille crisp starfield with subtle nebula horizon (8 subpixels per cell), rendered into cache.
+fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase_step: u64) {
     const DOT_BITS: [[u8; 2]; 4] = [
         [0x01, 0x08],
         [0x02, 0x10],
         [0x04, 0x20],
         [0x40, 0x80],
     ];
-    let w = area.width as usize;
-    let h = area.height as usize;
-    let buf = frame.buffer_mut();
 
     for row in 0..h {
-        let fy = row as f64 / h.max(1) as f64;
+        let fy = row as f32 / h.max(1) as f32;
         let bg = Color::Rgb(
             (8.0 + fy * 10.0) as u8,
             (9.0 + fy * 11.0) as u8,
@@ -800,7 +982,7 @@ fn draw_braille_starfield(frame: &mut Frame, area: Rect, tick: u64) {
                         .wrapping_mul(1_274_126_177);
                     let z = hval ^ (hval >> 16);
                     if z.is_multiple_of(197) {
-                        let twinkle = !((tick / 6).wrapping_add(z % 31)).is_multiple_of(9);
+                        let twinkle = !phase_step.wrapping_add(z % 31).is_multiple_of(9);
                         if twinkle {
                             bits |= dot_bit;
                             if z.is_multiple_of(7) {
@@ -816,15 +998,10 @@ fn draw_braille_starfield(frame: &mut Frame, area: Rect, tick: u64) {
                 Color::Rgb(84, 96, 118)
             };
             let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
-            let mut sym = [0u8; 4];
-            let s = ch.encode_utf8(&mut sym);
-            if let Some(cell) = buf.cell_mut((area.x + col as u16, area.y + row as u16)) {
-                cell.set_symbol(s).set_style(Style::default().fg(fg).bg(bg));
-            }
+            cells.push(CachedCell { ch, fg, bg });
         }
     }
 }
-
 
 /// Returns true if the host terminal supports Kitty Graphics Protocol with z=-1 layering.
 pub fn supports_kitty_graphics() -> bool {
@@ -870,11 +1047,21 @@ fn base64_encode(input: &[u8]) -> String {
 }
 
 /// Encode raw PNG bytes into chunked Kitty Graphics Protocol APC sequences (z=-1 behind TUI text).
-pub fn encode_kitty_graphics_png(png_bytes: &[u8], cols: u16, rows: u16, origin_col: u16, origin_row: u16) -> String {
+pub fn encode_kitty_graphics_png(
+    png_bytes: &[u8],
+    cols: u16,
+    rows: u16,
+    origin_col: u16,
+    origin_row: u16,
+) -> String {
     let b64 = base64_encode(png_bytes);
     let mut out = String::with_capacity(b64.len() + 256);
     // Save cursor, move to wallpaper origin (1-indexed), clear previous wallpaper id=77
-    out.push_str(&format!("\x1b[s\x1b[{};{}H\x1b_Ga=d,d=i,i=77,q=2\x1b\\", origin_row + 1, origin_col + 1));
+    out.push_str(&format!(
+        "\x1b[s\x1b[{};{}H\x1b_Ga=d,d=i,i=77,q=2\x1b\\",
+        origin_row + 1,
+        origin_col + 1
+    ));
     let bytes = b64.as_bytes();
     let chunk_size = 4096;
     let total_chunks = bytes.len().div_ceil(chunk_size).max(1);
@@ -892,7 +1079,6 @@ pub fn encode_kitty_graphics_png(png_bytes: &[u8], cols: u16, rows: u16, origin_
     out.push_str("\x1b[u");
     out
 }
-
 
 static KITTY_LAST: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, u16, u16)>>> =
     std::sync::OnceLock::new();
@@ -916,7 +1102,8 @@ fn try_emit_kitty_wallpaper(path: &Path, area: Rect) -> bool {
     {
         return true;
     }
-    let Ok(bytes) = crate::config::read_owned_regular_bytes_capped(path, MAX_WALLPAPER_BYTES) else {
+    let Ok(bytes) = crate::config::read_owned_regular_bytes_capped(path, MAX_WALLPAPER_BYTES)
+    else {
         return false;
     };
     let png_bytes = if path
@@ -966,11 +1153,11 @@ mod tests {
         let a = Color::Rgb(200, 200, 200);
         let b = Color::Rgb(10, 10, 10);
         let (sym, _, _) = quadrant_cell(a, a, b, b);
-        assert!(sym == "▀" || sym == "▄");
+        assert!(sym == '▀' || sym == '▄');
         let (sym_tl, _, _) = quadrant_cell(a, b, b, b);
-        assert!(sym_tl == "▘" || sym_tl == "▟");
+        assert!(sym_tl == '▘' || sym_tl == '▟');
         let (sym_solid, _, _) = quadrant_cell(b, b, b, b);
-        assert_eq!(sym_solid, " ");
+        assert_eq!(sym_solid, ' ');
     }
 
     #[test]
@@ -982,20 +1169,40 @@ mod tests {
 
     #[test]
     fn matrix_and_nebula_resolve_and_legacy_specs_fallback() {
-        assert_eq!(WallpaperKind::try_from_spec("matrix", &[]), Some(WallpaperKind::Matrix));
-        assert_eq!(WallpaperKind::try_from_spec("nebula", &[]), Some(WallpaperKind::Nebula));
+        assert_eq!(
+            WallpaperKind::try_from_spec("matrix", &[]),
+            Some(WallpaperKind::Matrix)
+        );
+        assert_eq!(
+            WallpaperKind::try_from_spec("nebula", &[]),
+            Some(WallpaperKind::Nebula)
+        );
         assert_eq!(WallpaperKind::try_from_spec("skyline", &[]), None);
         assert_eq!(WallpaperKind::try_from_spec("grid", &[]), None);
-        assert_eq!(WallpaperKind::from_spec("skyline", &[]), WallpaperKind::Alpine);
+        assert_eq!(
+            WallpaperKind::from_spec("skyline", &[]),
+            WallpaperKind::Alpine
+        );
     }
 
     #[test]
-    fn matrix_and_nebula_render_cleanly_across_sizes() {
+    fn all_builtin_wallpapers_render_cleanly_across_sizes() {
         use ratatui::{backend::TestBackend, Terminal};
         for &(w, h) in &[(10u16, 6u16), (80, 24)] {
             let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-            for kind in [WallpaperKind::Matrix, WallpaperKind::Nebula] {
-                term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75)).unwrap();
+            for kind in [
+                WallpaperKind::Alpine,
+                WallpaperKind::Matrix,
+                WallpaperKind::Nebula,
+                WallpaperKind::Contour,
+                WallpaperKind::Starfield,
+                WallpaperKind::Minimal,
+            ] {
+                term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75))
+                    .unwrap();
+                // Second draw with same tick exercises the unified cell cache path.
+                term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75))
+                    .unwrap();
             }
         }
     }
