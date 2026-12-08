@@ -285,7 +285,7 @@ pub fn draw_help_modal(frame: &mut Frame, app: &mut App, area: Rect) {
         ("Alt+B / Alt+V", "Cycle hi-res wallpaper / Clipboard history"),
         ("Store: Enter / r / u", "Install or Open / Update / Uninstall"),
         ("Yazi: Enter / t", "Open file in Code / Open folder in Terminal"),
-        ("Alt+Q", "Quit TermOS cleanly"),
+        ("Ctrl+Q / × Quit", "Quit TermOS cleanly (top-right button)"),
     ];
     let lines: Vec<Line> = rows
         .iter()
