@@ -413,6 +413,7 @@ pub struct HitRegions {
     pub palette_modal: Option<Rect>,
     pub palette_rows: Vec<(Rect, usize)>,
     pub quick_tray_btn: Option<Rect>,
+    pub quit_btn: Option<Rect>,
     pub quick_tray_modal: Option<Rect>,
     pub quick_tray_vol_btns: Vec<(Rect, i8)>,
     pub quick_tray_theme_btns: Vec<(Rect, ThemePreset)>,
@@ -4027,6 +4028,13 @@ impl App {
             if let Some(rect) = self.hits.quick_tray_btn {
                 if rect_contains(rect, col, row) {
                     self.toggle_quick_tray();
+                    return;
+                }
+            }
+            if let Some(rect) = self.hits.quit_btn {
+                if rect_contains(rect, col, row) {
+                    save_session(self);
+                    self.should_quit = true;
                     return;
                 }
             }
