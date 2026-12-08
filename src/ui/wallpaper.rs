@@ -245,6 +245,34 @@ pub fn draw_pixel_wallpaper(
         qc.cells.clear();
         qc.cells.reserve(w * h);
 
+        if !matches!(kind, WallpaperKind::Custom(_)) {
+            if let Some(wc) = WALLPAPER_CACHE.get()
+                && let Ok(mut g) = wc.lock()
+            {
+                *g = None;
+            }
+        }
+        if matches!(
+            kind,
+            WallpaperKind::Contour | WallpaperKind::Starfield | WallpaperKind::Matrix
+        ) {
+            if !qc.pixels.is_empty() {
+                qc.pixels.clear();
+                qc.pixels.shrink_to_fit();
+            }
+            if !qc.alpine_base_pixels.is_empty() {
+                qc.alpine_base_pixels.clear();
+                qc.alpine_base_pixels.shrink_to_fit();
+                qc.alpine_base_size = (0, 0);
+            }
+        } else if !matches!(kind, WallpaperKind::Alpine | WallpaperKind::Custom(_))
+            && !qc.alpine_base_pixels.is_empty()
+        {
+            qc.alpine_base_pixels.clear();
+            qc.alpine_base_pixels.shrink_to_fit();
+            qc.alpine_base_size = (0, 0);
+        }
+
         match kind {
             WallpaperKind::Contour => render_braille_contour(&mut qc.cells, w, h, frame_key),
             WallpaperKind::Starfield => render_braille_starfield(&mut qc.cells, w, h, frame_key),
@@ -625,7 +653,8 @@ fn paint_alpine_static(pixels: &mut [Vec<Color>], pw: usize, ph: usize) -> Optio
     obs_pos
 }
 
-/// Overlays only the animated details (star twinkle, observatory beacon, lake shimmer) onto Alpine.
+/// Overlays live animated details (drifting clouds, twinkling stars, shooting star,
+/// observatory beacon, and rippling moonlight lake) onto Alpine.
 fn paint_alpine_animated(
     pixels: &mut [Vec<Color>],
     pw: usize,
@@ -634,29 +663,89 @@ fn paint_alpine_animated(
     cpu_high: bool,
     obs_pos: Option<(usize, usize)>,
 ) {
-    // Living starfield with smooth monochrome twinkle at 20 FPS
-    let star_phase = anim_frame / 5;
-    for (y, row) in pixels.iter_mut().enumerate().take(ph * 45 / 100).skip(2) {
+    let sky_limit = ph * 52 / 100;
+
+    // 1. Living starfield with smooth monochrome twinkle at 20 FPS
+    let star_phase = anim_frame / 3;
+    for (y, row) in pixels.iter_mut().enumerate().take(ph * 46 / 100).skip(2) {
         for (x, pixel) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
             if !matches!(*pixel, SKY_TOP | SKY_MID | SKY_LOW) {
                 continue;
             }
-            let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 277;
+            let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 223;
             if hash == 0 {
-                let twinkle = (star_phase + x as u64 + y as u64).is_multiple_of(7);
-                *pixel = if twinkle { GRAY_LIGHT } else { WHITE };
+                let twinkle = (star_phase + x as u64 + y as u64).is_multiple_of(5);
+                *pixel = if twinkle { GRAY_MID } else { WHITE };
             } else if hash == 7 {
-                let twinkle = (star_phase + x as u64).is_multiple_of(9);
+                let twinkle = (star_phase + x as u64).is_multiple_of(6);
                 *pixel = if twinkle { WHITE } else { GRAY_LIGHT };
             } else if hash == 19 {
-                *pixel = GRAY_MID;
+                let twinkle = (star_phase + y as u64 * 2).is_multiple_of(8);
+                *pixel = if twinkle { SILVER } else { GRAY_MID };
             }
         }
     }
 
-    // Reactive CPU telemetry beacon on the observatory spire
+    // 2. Drifting high-altitude night clouds gliding smoothly across the sky
+    if pw >= 24 && sky_limit >= 10 {
+        let cloud_color = Color::Rgb(30, 34, 42);
+        let cloud_hi = Color::Rgb(42, 47, 58);
+        let clouds: [(usize, usize, usize, usize); 3] = [
+            (ph * 14 / 100, pw / 7, 1, 0),
+            (ph * 26 / 100, pw / 5, 2, pw / 3),
+            (ph * 36 / 100, pw / 6, 1, (pw * 2) / 3),
+        ];
+        for (cy, half_w, speed_div, offset) in clouds {
+            let half_w = half_w.max(6);
+            let span = pw + half_w * 2;
+            let cx = (((anim_frame as usize / speed_div.max(1)) + offset) % span) as isize
+                - half_w as isize;
+            for dy in -1isize..=1isize {
+                let py = cy as isize + dy;
+                if py < 2 || py >= sky_limit as isize {
+                    continue;
+                }
+                let row_w = if dy == 0 { half_w } else { (half_w * 3) / 5 };
+                let x0 = (cx - row_w as isize).max(0) as usize;
+                let x1 = (cx + row_w as isize).min(pw.saturating_sub(1) as isize) as usize;
+                let row = &mut pixels[py as usize];
+                for px in row.iter_mut().take(x1 + 1).skip(x0) {
+                    if matches!(*px, SKY_TOP | SKY_MID | SKY_LOW) {
+                        *px = if dy == -1 { cloud_hi } else { cloud_color };
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Periodic shooting star gliding across the upper sky
+    let meteor_cycle = anim_frame % 90;
+    if meteor_cycle < 18 && pw >= 30 && ph >= 18 {
+        let m_idx = (anim_frame / 90) as usize;
+        let start_x = (pw * 12 / 100) + ((m_idx.wrapping_mul(37)) % (pw * 45 / 100).max(1));
+        let start_y = 3 + (m_idx.wrapping_mul(5) % (ph * 14 / 100).max(1));
+        let step = meteor_cycle as usize;
+        for tail in 0..4usize {
+            if step < tail {
+                continue;
+            }
+            let d = step - tail;
+            let mx = start_x + d * 2;
+            let my = start_y + d / 2;
+            if mx < pw && my < ph * 45 / 100 && matches!(pixels[my][mx], SKY_TOP | SKY_MID | SKY_LOW) {
+                pixels[my][mx] = match tail {
+                    0 => WHITE,
+                    1 => SILVER,
+                    2 => GRAY_LIGHT,
+                    _ => GRAY_MID,
+                };
+            }
+        }
+    }
+
+    // 4. Reactive CPU telemetry beacon on the observatory spire
     if let Some((bx, by)) = obs_pos {
-        let blink_period = if cpu_high { 8 } else { 20 };
+        let blink_period = if cpu_high { 6 } else { 14 };
         pixels[by][bx] = if (anim_frame % blink_period) < (blink_period / 2) {
             WHITE
         } else {
@@ -664,22 +753,35 @@ fn paint_alpine_animated(
         };
     }
 
-    // Living moonlight lake shimmer gliding smoothly at 20 FPS
+    // 5. Living moonlight lake ripples gliding smoothly across the water at 20 FPS
     let horizon = ph * 68 / 100;
     let moon_cx = (pw * 74 / 100) as isize;
-    let wave_off = ((anim_frame / 3) % 5) as usize;
+    let wave_phase = anim_frame as usize / 2;
     for (dy, row) in pixels.iter_mut().skip(horizon).enumerate() {
-        if !dy.is_multiple_of(2) {
-            continue;
+        // Gentle full-width water ripple bands
+        if dy > 0 && (dy + wave_phase / 3).is_multiple_of(4) {
+            for (x, pixel) in row.iter_mut().enumerate() {
+                if *pixel == LAKE_DARK && ((x + wave_phase + dy * 2) % 9 < 3) {
+                    *pixel = LAKE_RIPPLE;
+                }
+            }
         }
-        let shimmer_w = 2 + (dy as isize / 3);
-        let x_start = (moon_cx - shimmer_w).max(0) as usize;
-        let x_end = (moon_cx + shimmer_w).min(pw.saturating_sub(1) as isize) as usize;
+        // Bright moonlit shimmer column beneath the crescent moon
+        let shimmer_w = 3 + (dy as isize / 2);
+        let drift = ((wave_phase + dy) % 5) as isize - 2;
+        let x_start = (moon_cx - shimmer_w + drift).max(0) as usize;
+        let x_end = (moon_cx + shimmer_w + drift).min(pw.saturating_sub(1) as isize) as usize;
         for (x, pixel) in row.iter_mut().enumerate().take(x_end + 1).skip(x_start) {
-            let wave = (x + dy * 3 + wave_off).is_multiple_of(5);
+            let wave = (x + dy * 3 + wave_phase).is_multiple_of(4);
             if !wave {
                 let dist_moon = (x as isize - moon_cx).abs();
-                *pixel = if dist_moon <= 1 { SILVER } else { GRAY_MID };
+                *pixel = if dist_moon <= 2 {
+                    WHITE
+                } else if dist_moon <= 4 {
+                    SILVER
+                } else {
+                    GRAY_MID
+                };
             }
         }
     }
@@ -742,7 +844,7 @@ const BAYER4: [[i32; 4]; 4] = [
 ];
 
 fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, anim_frame: u64) {
-    let t = anim_frame as f32 * 0.025;
+    let t = anim_frame as f32 * 0.045;
     let inv_pw = 1.0 / pw.max(1) as f32;
     let inv_ph = 1.0 / ph.max(1) as f32;
 
@@ -919,15 +1021,15 @@ fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, anim_
     let sub_h = h * 4;
     let inv_bw = 8.5 / sub_w.max(1) as f32;
     let inv_bh = 5.2 / sub_h.max(1) as f32;
-    let phase = (anim_frame as f32) * 0.015;
+    let phase = (anim_frame as f32) * 0.048;
 
     let mut sin_x = Vec::with_capacity(sub_w);
     let mut x17 = Vec::with_capacity(sub_w);
     let mut dx2 = Vec::with_capacity(sub_w);
     for sx in 0..sub_w {
         let x = sx as f32 * inv_bw;
-        sin_x.push((x * 0.9 + phase * 0.4).sin());
-        x17.push(x * 1.7 + phase * 0.25);
+        sin_x.push((x * 0.9 + phase * 0.65).sin());
+        x17.push(x * 1.7 + phase * 0.45);
         let dx = x - 4.2;
         dx2.push(dx * dx);
     }
@@ -937,8 +1039,8 @@ fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, anim_
     let mut dy2 = Vec::with_capacity(sub_h);
     for sy in 0..sub_h {
         let y = sy as f32 * inv_bh;
-        cos_y.push((y * 1.1).cos());
-        y13.push(y * 1.3);
+        cos_y.push((y * 1.1 - phase * 0.35).cos());
+        y13.push(y * 1.3 - phase * 0.2);
         let dy = y - 2.6;
         dy2.push(dy * dy);
     }
@@ -975,7 +1077,7 @@ fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, anim_
                     }
                 }
             }
-            let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+            let ch = if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits as u32).unwrap_or(' ') };
             cells.push(CachedCell { ch, fg, bg });
         }
     }
@@ -989,7 +1091,9 @@ fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, ani
         [0x04, 0x20],
         [0x40, 0x80],
     ];
-    let phase = anim_frame / 4;
+    let phase = anim_frame / 3;
+    let drift_far = anim_frame / 4;
+    let drift_near = anim_frame / 2;
 
     for row in 0..h {
         let fy = row as f32 / h.max(1) as f32;
@@ -1004,20 +1108,27 @@ fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, ani
             for (sy, dot_row) in DOT_BITS.iter().enumerate() {
                 let py = (row * 4 + sy) as u64;
                 for (sx, &dot_bit) in dot_row.iter().enumerate() {
-                    let px = (col * 2 + sx) as u64;
-                    let hval = px
+                    let base_x = (col * 2 + sx) as u64;
+                    // Far star layer (slow drift)
+                    let px_far = base_x.wrapping_add(drift_far);
+                    let h_far = px_far
                         .wrapping_mul(374_761_393)
                         .wrapping_add(py.wrapping_mul(668_265_263))
                         .wrapping_mul(1_274_126_177);
-                    let z = hval ^ (hval >> 16);
-                    if z.is_multiple_of(197) {
-                        let twinkle = !phase.wrapping_add(z % 31).is_multiple_of(9);
-                        if twinkle {
-                            bits |= dot_bit;
-                            if z.is_multiple_of(7) {
-                                bright = true;
-                            }
-                        }
+                    let z_far = h_far ^ (h_far >> 16);
+                    if z_far.is_multiple_of(211) && !phase.wrapping_add(z_far % 29).is_multiple_of(8) {
+                        bits |= dot_bit;
+                    }
+                    // Near bright star layer (faster parallax drift)
+                    let px_near = base_x.wrapping_add(drift_near);
+                    let h_near = px_near
+                        .wrapping_mul(668_265_263)
+                        .wrapping_add(py.wrapping_mul(2_246_822_519))
+                        .wrapping_mul(3_266_489_917);
+                    let z_near = h_near ^ (h_near >> 16);
+                    if z_near.is_multiple_of(433) && !phase.wrapping_add(z_near % 19).is_multiple_of(7) {
+                        bits |= dot_bit;
+                        bright = true;
                     }
                 }
             }
@@ -1026,7 +1137,7 @@ fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, ani
             } else {
                 Color::Rgb(84, 96, 118)
             };
-            let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+            let ch = if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits as u32).unwrap_or(' ') };
             cells.push(CachedCell { ch, fg, bg });
         }
     }
