@@ -15,6 +15,7 @@ pub struct PtyTerminal {
     parser: Arc<Mutex<vt100::Parser>>,
     cols: u16,
     rows: u16,
+    scrollback_len: usize,
     reaped: bool,
     last_exit_success: Option<bool>,
     dirty: Arc<AtomicBool>,
@@ -71,6 +72,18 @@ impl PtyTerminal {
         cols: u16,
         rows: u16,
         initial_cmd: Option<&str>,
+    ) -> Result<Self> {
+        Self::spawn_with_scrollback(program, args, extra_env, cols, rows, initial_cmd, 0)
+    }
+
+    pub fn spawn_with_scrollback(
+        program: &str,
+        args: &[&str],
+        extra_env: &[(&str, &str)],
+        cols: u16,
+        rows: u16,
+        initial_cmd: Option<&str>,
+        scrollback_len: usize,
     ) -> Result<Self> {
         let cols = cols.clamp(10, 500);
         let rows = rows.clamp(4, 200);
@@ -132,7 +145,7 @@ impl PtyTerminal {
                 return Err(e);
             }
         };
-        let parser = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 2_000)));
+        let parser = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback_len)));
         let dirty = Arc::new(AtomicBool::new(true));
         let dirty_bg = Arc::clone(&dirty);
 
@@ -196,6 +209,7 @@ impl PtyTerminal {
             parser,
             cols,
             rows,
+            scrollback_len,
             reaped: false,
             last_exit_success: None,
             dirty,
@@ -215,7 +229,7 @@ impl PtyTerminal {
 
     pub fn set_scrollback(&mut self, rows: usize) {
         if let Ok(mut p) = self.parser.lock() {
-            p.set_scrollback(rows.min(2_000));
+            p.set_scrollback(rows.min(self.scrollback_len));
             self.dirty.store(true, Ordering::Release);
         }
     }
@@ -274,10 +288,10 @@ impl PtyTerminal {
                     break;
                 }
             }
-            if offset >= 2_000 {
+            if offset >= self.scrollback_len {
                 break;
             }
-            offset = offset.saturating_add(step).min(2_000);
+            offset = offset.saturating_add(step).min(self.scrollback_len);
         }
 
         p.set_scrollback(saved);
