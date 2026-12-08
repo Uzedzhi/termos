@@ -778,7 +778,7 @@ fn read_battery_status() -> (Option<u8>, bool) {
             if let Ok(cap_s) = fs::read_to_string(dir.join("capacity")) {
                 if let Ok(pct) = cap_s.trim().parse::<u8>() {
                     let status = fs::read_to_string(dir.join("status")).unwrap_or_default();
-                    let charging = matches!(status.trim(), "Charging" | "Full");
+                    let charging = matches!(status.trim(), "Charging" | "Full" | "Not charging");
                     return (Some(pct.min(100)), charging);
                 }
             }
