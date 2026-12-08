@@ -102,11 +102,6 @@ pub fn draw_app_content(
 }
 
 
-pub fn draw_pty_surface(frame: &mut Frame, pty: &mut crate::pty_term::PtyTerminal, area: Rect, focused: bool) {
-    let pal = theme::palette();
-    pty.render(frame, area, pal.fg, pal.win_bg, focused);
-}
-
 fn draw_store(frame: &mut Frame, app: &mut App, area: Rect) {
     // Split bottom 42% for embedded live Install Terminal Drawer when active
     let (catalog_area, console_area) = if app.store_console_pty.is_some() && area.height >= 16 && area.width >= 40 {
