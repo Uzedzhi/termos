@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::Frame;
 use std::io::{Read, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
 use std::thread;
 
 pub struct PtyTerminal {
@@ -17,6 +17,7 @@ pub struct PtyTerminal {
     rows: u16,
     reaped: bool,
     last_exit_success: Option<bool>,
+    dirty: Arc<AtomicBool>,
 }
 
 #[cfg(unix)]
@@ -132,6 +133,8 @@ impl PtyTerminal {
             }
         };
         let parser = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 200)));
+        let dirty = Arc::new(AtomicBool::new(true));
+        let dirty_bg = Arc::clone(&dirty);
 
         let parser_bg = Arc::clone(&parser);
         let writer_bg = Arc::downgrade(&writer);
@@ -151,6 +154,7 @@ impl PtyTerminal {
                             || chunk.windows(4).any(|w| w == b"\x1b[0c");
                         let dsr_reply = if let Ok(mut p) = parser_bg.lock() {
                             p.process(chunk);
+                            dirty_bg.store(true, Ordering::Release);
                             if chunk.windows(4).any(|w| w == b"\x1b[6n") {
                                 let (r, c) = p.screen().cursor_position();
                                 Some(format!("\x1b[{};{}R", r.saturating_add(1), c.saturating_add(1)))
@@ -194,7 +198,12 @@ impl PtyTerminal {
             rows,
             reaped: false,
             last_exit_success: None,
+            dirty,
         })
+    }
+
+    pub fn take_dirty(&self) -> bool {
+        self.dirty.swap(false, Ordering::AcqRel)
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
