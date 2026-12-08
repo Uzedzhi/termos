@@ -108,6 +108,53 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapZone {
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Fullscreen,
+}
+
+pub fn snap_rect(zone: SnapZone, desk: Rect) -> Rect {
+    let half_w = desk.width / 2;
+    let right_w = desk.width.saturating_sub(half_w);
+    let half_h = desk.height / 2;
+    let bottom_h = desk.height.saturating_sub(half_h);
+    match zone {
+        SnapZone::Left => Rect::new(desk.x, desk.y, half_w, desk.height),
+        SnapZone::Right => Rect::new(desk.x + half_w, desk.y, right_w, desk.height),
+        SnapZone::TopLeft => Rect::new(desk.x, desk.y, half_w, half_h),
+        SnapZone::TopRight => Rect::new(desk.x + half_w, desk.y, right_w, half_h),
+        SnapZone::BottomLeft => Rect::new(desk.x, desk.y + half_h, half_w, bottom_h),
+        SnapZone::BottomRight => Rect::new(desk.x + half_w, desk.y + half_h, right_w, bottom_h),
+        SnapZone::Fullscreen => desk,
+    }
+}
+
+pub fn detect_edge_snap_zone(col: u16, row: u16, desk: Rect) -> Option<SnapZone> {
+    if desk.width < 32 || desk.height < 12 {
+        return None;
+    }
+    let at_left = col <= desk.x.saturating_add(2);
+    let at_right = col >= desk.x.saturating_add(desk.width).saturating_sub(3);
+    let at_top = row <= desk.y.saturating_add(1);
+    let at_bottom = row >= desk.y.saturating_add(desk.height).saturating_sub(2);
+    match (at_left, at_right, at_top, at_bottom) {
+        (true, _, true, _) => Some(SnapZone::TopLeft),
+        (_, true, true, _) => Some(SnapZone::TopRight),
+        (true, _, _, true) => Some(SnapZone::BottomLeft),
+        (_, true, _, true) => Some(SnapZone::BottomRight),
+        (true, _, _, _) => Some(SnapZone::Left),
+        (_, true, _, _) => Some(SnapZone::Right),
+        (_, _, true, _) if row <= desk.y => Some(SnapZone::Fullscreen),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum DragMode {
     Move {
@@ -423,6 +470,12 @@ pub struct App {
     pub active_term_tab: usize,
     pub term_spawn_failed: bool,
     pub term_body_width: u16,
+    pub term_search_open: bool,
+    pub term_search_query: String,
+    pub term_search_matches: Vec<usize>,
+    pub term_search_idx: usize,
+    pub term_selection: Option<((u16, u16), (u16, u16))>,
+    pub term_selecting: bool,
     pub store_selected: usize,
     pub store_category: usize,
     pub pkg_manager: PkgManager,
@@ -532,6 +585,12 @@ impl App {
             active_term_tab: 0,
             term_spawn_failed: false,
             term_body_width: 90,
+            term_search_open: false,
+            term_search_query: String::new(),
+            term_search_matches: Vec::new(),
+            term_search_idx: 0,
+            term_selection: None,
+            term_selecting: false,
             store_selected: 0,
             store_category: 0,
             pkg_manager: PkgManager::detect(),
@@ -605,16 +664,37 @@ impl App {
                 self.wallpaper = resolved;
             }
         }
-        let default_desk = Rect::new(0, 1, 140, 33);
+        let default_desk = if self.hits.desktop_area.width >= 30 && self.hits.desktop_area.height >= 10 {
+            self.hits.desktop_area
+        } else {
+            Rect::new(0, 1, 140, 33)
+        };
+        let mut any_explicit_rect = false;
         for spec in &recipe.windows {
             let ws_idx = spec.workspace.saturating_sub(1).min(WORKSPACE_COUNT - 1);
             if let Some(id) = resolve_app_by_name(self, &spec.app) {
                 if !matches!(id, AppId::Custom(_)) {
                     self.workspaces[ws_idx].open_or_focus(id, default_desk);
+                    if let Some(win) = self.workspaces[ws_idx].windows.iter_mut().find(|w| w.id == id) {
+                        if let (Some(x), Some(y), Some(w), Some(h)) = (spec.x, spec.y, spec.w, spec.h) {
+                            win.rect = Some(Rect::new(
+                                x.min(1000),
+                                y.min(300),
+                                w.clamp(24, 1000),
+                                h.clamp(8, 300),
+                            ));
+                            any_explicit_rect = true;
+                        }
+                        win.minimized = spec.minimized;
+                        win.maximized = spec.maximized && !spec.minimized;
+                    }
                 }
             }
         }
-        if recipe.tile {
+        if let Some(active_ws) = recipe.active_ws {
+            self.active_ws = active_ws.saturating_sub(1).min(WORKSPACE_COUNT - 1);
+        }
+        if recipe.tile && !any_explicit_rect {
             for ws in &mut self.workspaces {
                 ws.auto_tile(default_desk);
             }
@@ -622,9 +702,65 @@ impl App {
         self.push_toast(
             format!("Project: {}", recipe.name),
             "Loaded workspace recipe from .termos.toml",
-            Some(0),
+            Some(self.active_ws),
             None,
         );
+    }
+
+    pub fn save_current_project_layout(&mut self) {
+        let Ok(cwd) = env::current_dir() else {
+            return;
+        };
+        let name = cwd
+            .file_name()
+            .map(|s| {
+                crate::notifications::sanitize_ipc_text(&s.to_string_lossy())
+                    .chars()
+                    .take(64)
+                    .collect::<String>()
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "project".to_string());
+        let mut windows = Vec::new();
+        for (ws_idx, ws) in self.workspaces.iter().enumerate() {
+            for win in &ws.windows {
+                let (x, y, w, h) = match win.rect {
+                    Some(r) => (Some(r.x), Some(r.y), Some(r.width), Some(r.height)),
+                    None => (None, None, None, None),
+                };
+                windows.push(crate::project::ProjectWindowSpec {
+                    workspace: ws_idx + 1,
+                    app: self.app_title(win.id),
+                    x,
+                    y,
+                    w,
+                    h,
+                    minimized: win.minimized,
+                    maximized: win.maximized,
+                });
+            }
+        }
+        let recipe = crate::project::ProjectRecipe {
+            name,
+            wallpaper: Some(self.wallpaper.id_string()),
+            active_ws: Some(self.active_ws + 1),
+            tile: false,
+            windows,
+        };
+        match crate::project::save_project_recipe(&cwd, &recipe) {
+            Ok(_) => self.push_toast(
+                "Project Layout Saved",
+                "Saved current windows & geometry to .termos.toml",
+                Some(self.active_ws),
+                None,
+            ),
+            Err(e) => self.push_toast(
+                "Save Layout Failed",
+                crate::notifications::sanitize_ipc_text(&e.to_string()),
+                Some(self.active_ws),
+                None,
+            ),
+        }
     }
 
     pub fn push_toast(
@@ -1619,24 +1755,30 @@ impl App {
     }
 
     pub fn snap_focused_window(&mut self, left: bool) {
+        self.snap_focused_zone(if left { SnapZone::Left } else { SnapZone::Right });
+    }
+
+    pub fn snap_window_to_zone(&mut self, id: AppId, zone: SnapZone) {
         let desk = self.hits.desktop_area;
         if desk.width < 20 || desk.height < 8 {
             return;
         }
         self.drag = None;
-        let ws = self.current_ws_mut();
-        let Some(fid) = ws.focused else { return };
-        let half_w = desk.width / 2;
-        let rect = if left {
-            Rect::new(desk.x, desk.y, half_w, desk.height)
-        } else {
-            Rect::new(desk.x + half_w, desk.y, desk.width.saturating_sub(half_w), desk.height)
-        };
-        if let Some(w) = ws.windows.iter_mut().find(|w| w.id == fid) {
+        if zone == SnapZone::Fullscreen {
+            self.current_ws_mut().toggle_maximize(id);
+            return;
+        }
+        let rect = snap_rect(zone, desk);
+        if let Some(w) = self.current_ws_mut().windows.iter_mut().find(|w| w.id == id) {
             w.maximized = false;
             w.minimized = false;
             w.rect = Some(rect);
         }
+    }
+
+    pub fn snap_focused_zone(&mut self, zone: SnapZone) {
+        let Some(fid) = self.current_ws().focused else { return };
+        self.snap_window_to_zone(fid, zone);
     }
 
     pub fn move_focused_window_to_ws(&mut self, target_ws: usize) {
@@ -1717,6 +1859,11 @@ impl App {
             ("Wallpaper", "Wallpaper: Alpine (2x2 Quadrant)", ""),
             ("Wallpaper", "Wallpaper: Matrix (Digital Rain)", ""),
             ("Wallpaper", "Wallpaper: Nebula (2x2 Quadrant)", ""),
+            ("Window", "Snap Top-Left Quarter", "Drag TL"),
+            ("Window", "Snap Top-Right Quarter", "Drag TR"),
+            ("Window", "Snap Bottom-Left Quarter", "Drag BL"),
+            ("Window", "Snap Bottom-Right Quarter", "Drag BR"),
+            ("Tool", "Save Project Layout (.termos.toml)", ""),
         ]
     }
 
@@ -1884,6 +2031,11 @@ impl App {
                     let _ = save_config(&p, &self.config);
                 }
             }
+            34 => self.snap_focused_zone(SnapZone::TopLeft),
+            35 => self.snap_focused_zone(SnapZone::TopRight),
+            36 => self.snap_focused_zone(SnapZone::BottomLeft),
+            37 => self.snap_focused_zone(SnapZone::BottomRight),
+            38 => self.save_current_project_layout(),
             _ => {}
         }
     }
@@ -3056,7 +3208,125 @@ impl App {
         Some(&mut tab.primary)
     }
 
+    fn update_terminal_search_matches(&mut self) {
+        let query = self.term_search_query.clone();
+        let matches = self
+            .active_term_pty_mut()
+            .map(|p| p.find_in_scrollback(&query))
+            .unwrap_or_default();
+        self.term_search_matches = matches;
+        self.term_search_idx = 0;
+        if let Some(&offset) = self.term_search_matches.first()
+            && let Some(pty) = self.active_term_pty_mut()
+        {
+            pty.set_scrollback(offset);
+        }
+    }
+
+    fn copy_text_to_clipboard(&mut self, text: String) {
+        let trimmed = text.trim_end();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clean = trimmed.to_string();
+        self.clipboard_history.retain(|x| x != &clean);
+        self.clipboard_history.insert(0, clean.clone());
+        self.clipboard_history.truncate(20);
+        copy_to_system_clipboard(&clean);
+        let preview: String = clean.lines().next().unwrap_or("").chars().take(48).collect();
+        self.push_toast(
+            "Copied to Clipboard",
+            preview,
+            Some(self.active_ws),
+            Some(AppId::BuiltIn(BuiltInApp::Terminal)),
+        );
+    }
+
     fn handle_terminal_key(&mut self, key: KeyEvent) {
+        if self.term_search_open {
+            match key.code {
+                KeyCode::Esc => {
+                    self.term_search_open = false;
+                    self.term_search_query.clear();
+                    self.term_search_matches.clear();
+                    self.term_search_idx = 0;
+                }
+                KeyCode::Enter | KeyCode::Down => {
+                    if !self.term_search_matches.is_empty() {
+                        if key.modifiers.contains(KeyModifiers::SHIFT) {
+                            self.term_search_idx = if self.term_search_idx == 0 {
+                                self.term_search_matches.len() - 1
+                            } else {
+                                self.term_search_idx - 1
+                            };
+                        } else {
+                            self.term_search_idx =
+                                (self.term_search_idx + 1) % self.term_search_matches.len();
+                        }
+                        let offset = self.term_search_matches[self.term_search_idx];
+                        if let Some(pty) = self.active_term_pty_mut() {
+                            pty.set_scrollback(offset);
+                        }
+                    }
+                }
+                KeyCode::Up => {
+                    if !self.term_search_matches.is_empty() {
+                        self.term_search_idx = if self.term_search_idx == 0 {
+                            self.term_search_matches.len() - 1
+                        } else {
+                            self.term_search_idx - 1
+                        };
+                        let offset = self.term_search_matches[self.term_search_idx];
+                        if let Some(pty) = self.active_term_pty_mut() {
+                            pty.set_scrollback(offset);
+                        }
+                    }
+                }
+                KeyCode::Backspace => {
+                    self.term_search_query.pop();
+                    self.update_terminal_search_matches();
+                }
+                KeyCode::Char(c)
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT)
+                        && !c.is_control()
+                        && self.term_search_query.chars().count() < 128 =>
+                {
+                    self.term_search_query.push(c);
+                    self.update_terminal_search_matches();
+                }
+                _ => {}
+            }
+            return;
+        }
+
+        if key.modifiers.contains(KeyModifiers::SHIFT)
+            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            match key.code {
+                KeyCode::PageUp => {
+                    if let Some(pty) = self.active_term_pty_mut() {
+                        pty.scroll_up(10);
+                    }
+                    return;
+                }
+                KeyCode::PageDown => {
+                    if let Some(pty) = self.active_term_pty_mut() {
+                        pty.scroll_down(10);
+                    }
+                    return;
+                }
+                KeyCode::End => {
+                    if let Some(pty) = self.active_term_pty_mut() {
+                        pty.reset_scrollback();
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && key.modifiers.contains(KeyModifiers::SHIFT)
         {
@@ -3069,22 +3339,48 @@ impl App {
                     self.toggle_terminal_split();
                     return;
                 }
+                KeyCode::Char('F' | 'f') => {
+                    self.term_search_open = true;
+                    self.term_search_query.clear();
+                    self.term_search_matches.clear();
+                    self.term_search_idx = 0;
+                    return;
+                }
+                KeyCode::Char('C' | 'c') => {
+                    let sel = self.term_selection.take();
+                    self.term_selecting = false;
+                    let copied = self.active_term_pty_mut().map(|p| {
+                        if let Some((a, b)) = sel {
+                            p.extract_text_range(a, b)
+                        } else {
+                            p.visible_text()
+                        }
+                    });
+                    if let Some(text) = copied {
+                        self.copy_text_to_clipboard(text);
+                    }
+                    return;
+                }
                 KeyCode::Left if self.term_tabs.len() > 1 => {
                     self.active_term_tab = if self.active_term_tab == 0 {
                         self.term_tabs.len() - 1
                     } else {
                         self.active_term_tab - 1
                     };
+                    self.term_selection = None;
                     return;
                 }
                 KeyCode::Right if self.term_tabs.len() > 1 => {
                     self.active_term_tab = (self.active_term_tab + 1) % self.term_tabs.len();
+                    self.term_selection = None;
                     return;
                 }
                 _ => {}
             }
         }
+        self.term_selection = None;
         if let Some(pty) = self.active_term_pty_mut() {
+            pty.reset_scrollback();
             forward_key_to_pty(pty, key);
         }
     }
@@ -3500,7 +3796,13 @@ impl App {
                 }
             }
             MouseEventKind::Up(MouseButton::Left) if self.drag.is_some() => {
-                self.drag = None;
+                let finished = self.drag.take();
+                if let Some(DragMode::Move { id, .. }) = finished {
+                    let desk = self.hits.desktop_area;
+                    if let Some(zone) = detect_edge_snap_zone(col, row, desk) {
+                        self.snap_window_to_zone(id, zone);
+                    }
+                }
                 return;
             }
             MouseEventKind::Down(MouseButton::Left) => {
@@ -4079,6 +4381,7 @@ impl App {
                                             self.current_ws_mut().auto_tile(desk);
                                         }
                                         "project" => self.open_project_switcher(),
+                                        "save_layout" => self.save_current_project_layout(),
                                         "add_app" => {
                                             self.add_app_open = true;
                                             self.add_app_name.clear();
@@ -4170,29 +4473,76 @@ impl App {
                                 }
                             }
                         }
-                        if let Some(pr) = self.hits.term_primary_pane {
-                            if rect_contains(pr, col, row) {
-                                if let Some(tab) = self.term_tabs.get_mut(self.active_term_tab) {
-                                    if matches!(mouse.kind, MouseEventKind::Down(_)) {
-                                        tab.focus_split = false;
-                                    }
-                                    tab.primary.send_mouse(mouse.kind, col.saturating_sub(pr.x), row.saturating_sub(pr.y));
+                        let pane_hit = self
+                            .hits
+                            .term_primary_pane
+                            .filter(|r| rect_contains(*r, col, row))
+                            .map(|r| (r, false))
+                            .or_else(|| {
+                                self.hits
+                                    .term_split_pane
+                                    .filter(|r| rect_contains(*r, col, row))
+                                    .map(|r| (r, true))
+                            });
+                        if let Some((pane_rect, is_split_pane)) = pane_hit {
+                            let local_c = col.saturating_sub(pane_rect.x);
+                            let local_r = row.saturating_sub(pane_rect.y);
+                            let mut copied_text: Option<String> = None;
+                            if let Some(tab) = self.term_tabs.get_mut(self.active_term_tab) {
+                                if matches!(mouse.kind, MouseEventKind::Down(_)) {
+                                    tab.focus_split = is_split_pane;
                                 }
-                                return;
-                            }
-                        }
-                        if let Some(sp) = self.hits.term_split_pane {
-                            if rect_contains(sp, col, row) {
-                                if let Some(tab) = self.term_tabs.get_mut(self.active_term_tab) {
-                                    if matches!(mouse.kind, MouseEventKind::Down(_)) {
-                                        tab.focus_split = true;
-                                    }
-                                    if let Some(ref mut pty) = tab.split {
-                                        pty.send_mouse(mouse.kind, col.saturating_sub(sp.x), row.saturating_sub(sp.y));
+                                let pty_opt = if is_split_pane {
+                                    tab.split.as_mut()
+                                } else {
+                                    Some(&mut tab.primary)
+                                };
+                                if let Some(pty) = pty_opt {
+                                    if pty.mouse_protocol_active() {
+                                        self.term_selecting = false;
+                                        self.term_selection = None;
+                                        pty.send_mouse(mouse.kind, local_c, local_r);
+                                    } else {
+                                        match mouse.kind {
+                                            MouseEventKind::ScrollUp => pty.scroll_up(3),
+                                            MouseEventKind::ScrollDown => pty.scroll_down(3),
+                                            MouseEventKind::Down(MouseButton::Left) => {
+                                                self.term_selecting = true;
+                                                self.term_selection =
+                                                    Some(((local_c, local_r), (local_c, local_r)));
+                                            }
+                                            MouseEventKind::Drag(MouseButton::Left)
+                                                if self.term_selecting =>
+                                            {
+                                                if let Some((start, _)) = self.term_selection {
+                                                    self.term_selection =
+                                                        Some((start, (local_c, local_r)));
+                                                }
+                                            }
+                                            MouseEventKind::Up(MouseButton::Left)
+                                                if self.term_selecting =>
+                                            {
+                                                self.term_selecting = false;
+                                                if let Some((start, _)) = self.term_selection {
+                                                    let end = (local_c, local_r);
+                                                    if start != end {
+                                                        self.term_selection = Some((start, end));
+                                                        copied_text =
+                                                            Some(pty.extract_text_range(start, end));
+                                                    } else {
+                                                        self.term_selection = None;
+                                                    }
+                                                }
+                                            }
+                                            _ => {}
+                                        }
                                     }
                                 }
-                                return;
                             }
+                            if let Some(text) = copied_text {
+                                self.copy_text_to_clipboard(text);
+                            }
+                            return;
                         }
                     }
                     pty_id => {
@@ -4790,5 +5140,61 @@ mod wallpaper_motion_tests {
 
         app.config.general.wallpaper_power_save = false;
         assert_eq!(app.effective_wallpaper_fps(), 20);
+    }
+}
+
+fn copy_to_system_clipboard(text: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
+    #[cfg(not(target_os = "macos"))]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+
+    for (cmd, args) in candidates {
+        if let Ok(mut child) = Command::new(cmd)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().is_ok_and(|st| st.success()) {
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod track4_wm_tests {
+    use super::*;
+
+    #[test]
+    fn snap_rect_and_edge_detection_handle_halves_and_quarters() {
+        let desk = Rect::new(0, 1, 100, 40);
+        assert_eq!(snap_rect(SnapZone::Left, desk), Rect::new(0, 1, 50, 40));
+        assert_eq!(snap_rect(SnapZone::Right, desk), Rect::new(50, 1, 50, 40));
+        assert_eq!(snap_rect(SnapZone::TopLeft, desk), Rect::new(0, 1, 50, 20));
+        assert_eq!(snap_rect(SnapZone::TopRight, desk), Rect::new(50, 1, 50, 20));
+        assert_eq!(snap_rect(SnapZone::BottomLeft, desk), Rect::new(0, 21, 50, 20));
+        assert_eq!(snap_rect(SnapZone::BottomRight, desk), Rect::new(50, 21, 50, 20));
+
+        assert_eq!(detect_edge_snap_zone(0, 1, desk), Some(SnapZone::TopLeft));
+        assert_eq!(detect_edge_snap_zone(99, 1, desk), Some(SnapZone::TopRight));
+        assert_eq!(detect_edge_snap_zone(0, 40, desk), Some(SnapZone::BottomLeft));
+        assert_eq!(detect_edge_snap_zone(99, 40, desk), Some(SnapZone::BottomRight));
+        assert_eq!(detect_edge_snap_zone(1, 20, desk), Some(SnapZone::Left));
+        assert_eq!(detect_edge_snap_zone(98, 20, desk), Some(SnapZone::Right));
+        assert_eq!(detect_edge_snap_zone(50, 1, desk), Some(SnapZone::Fullscreen));
+        assert_eq!(detect_edge_snap_zone(50, 20, desk), None);
     }
 }

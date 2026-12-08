@@ -338,6 +338,7 @@ pub fn draw_settings_view(frame: &mut Frame, app: &mut App, area: Rect) {
     let action_btns = [
         ("tile", " ◫ Auto-Tile (Alt+G) "),
         ("project", " ⊞ Switch Project (Alt+P) "),
+        ("save_layout", " ▤ Save .termos.toml "),
         ("add_app", " + Add Custom App "),
         ("help", " ? Shortcuts (Alt+H) "),
     ];
