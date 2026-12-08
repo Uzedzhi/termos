@@ -200,9 +200,10 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
     let mem = app.telemetry.mem_pct();
 
     let pal = theme::palette();
+    let sep = Span::styled(" · ", Style::default().fg(pal.border_dim).bg(pal.topbar_bg));
     let mut tray_spans = vec![
-        Span::styled(wp_label, Style::default().bg(pal.tb_active_bg).fg(pal.fg_dim)),
-        Span::styled("  │  ", Style::default().fg(pal.dock_border).bg(pal.topbar_bg)),
+        Span::styled(wp_label, Style::default().bg(pal.topbar_bg).fg(pal.fg_dim)),
+        sep.clone(),
         Span::styled("CPU ", Style::default().fg(pal.fg_muted).bg(pal.topbar_bg)),
         Span::styled(format!("{cpu:>2}%"), Style::default().fg(pal.fg_dim).bg(pal.topbar_bg)),
         Span::styled("  MEM ", Style::default().fg(pal.fg_muted).bg(pal.topbar_bg)),
@@ -214,7 +215,7 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
             crate::sysinfo::NetKind::Ethernet => ("LAN", theme::GREEN),
             crate::sysinfo::NetKind::Offline => ("Off", pal.fg_muted),
         };
-        tray_spans.push(Span::styled("  │  ", Style::default().fg(pal.dock_border).bg(pal.topbar_bg)));
+        tray_spans.push(sep.clone());
         tray_spans.push(Span::styled("● ", Style::default().fg(net_col).bg(pal.topbar_bg)));
         tray_spans.push(Span::styled(net_lbl, Style::default().fg(pal.fg_dim).bg(pal.topbar_bg)));
     }
@@ -235,23 +236,16 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
             Style::default().fg(bat_col).bg(pal.topbar_bg),
         ));
     }
-    let quit_lbl = " × Quit ";
+    let quit_lbl = " ⌽ ";
     let quit_w = Span::raw(quit_lbl).width() as u16;
-    tray_spans.push(Span::styled("  │  ", Style::default().fg(pal.dock_border).bg(pal.topbar_bg)));
+    tray_spans.push(sep);
     tray_spans.push(Span::styled(
         format!("{now} "),
-        Style::default()
-            .fg(pal.fg)
-            .bg(pal.topbar_bg)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(pal.fg_dim).bg(pal.topbar_bg),
     ));
-    tray_spans.push(Span::styled(" ", Style::default().bg(pal.topbar_bg)));
     tray_spans.push(Span::styled(
         quit_lbl,
-        Style::default()
-            .fg(theme::RED)
-            .bg(pal.tb_active_bg)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(pal.fg_dim).bg(pal.topbar_bg),
     ));
     let tray = Line::from(tray_spans);
     let tray_w = tray.width() as u16;
@@ -269,10 +263,7 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(
             Paragraph::new(Span::styled(
                 quit_lbl,
-                Style::default()
-                    .fg(theme::RED)
-                    .bg(pal.tb_active_bg)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(pal.fg_dim).bg(pal.topbar_bg),
             )),
             Rect::new(rx, area.y, quit_w, 1),
         );
@@ -448,9 +439,8 @@ fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
         } else if is_open {
             Style::default()
-                .bg(theme::palette().tb_active_bg)
+                .bg(theme::palette().dock_bg)
                 .fg(theme::palette().fg)
-                .add_modifier(Modifier::BOLD)
         } else {
             Style::default().bg(theme::palette().dock_bg).fg(theme::palette().fg_dim)
         };
@@ -492,9 +482,8 @@ fn draw_bottom_dock(frame: &mut Frame, app: &mut App, area: Rect) {
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::default()
-                .bg(theme::palette().tb_active_bg)
-                .fg(theme::palette().fg)
-                .add_modifier(Modifier::BOLD)
+                .bg(theme::palette().keycap_bg)
+                .fg(theme::palette().fg_dim)
         };
         frame.render_widget(
             Paragraph::new(Span::styled(" ⊞ Apps ", launcher_style)),
