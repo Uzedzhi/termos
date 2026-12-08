@@ -539,7 +539,7 @@ pub fn draw_command_palette(frame: &mut Frame, app: &mut App, area: Rect) {
 pub fn draw_quick_tray_popover(frame: &mut Frame, app: &mut App, area: Rect) {
     let pal = crate::theme::palette();
     let w = 44u16.min(area.width.saturating_sub(2));
-    let h = 14u16.min(area.height.saturating_sub(3));
+    let h = 16u16.min(area.height.saturating_sub(3));
     if w < 26 || h < 10 {
         return;
     }
@@ -648,8 +648,55 @@ pub fn draw_quick_tray_popover(frame: &mut Frame, app: &mut App, area: Rect) {
         wx += bw + 1;
     }
 
-    // Bottom row: Quick actions
+    // Row 9: Wallpaper FPS / Motion
     let ay = inner.y + inner.height.saturating_sub(1);
+    let fy = (wy + 2).min(ay.saturating_sub(2));
+    if fy > wy && fy < ay {
+        frame.render_widget(
+            Paragraph::new(Span::styled(" FPS", Style::default().fg(pal.fg_muted))),
+            Rect::new(inner.x, fy, 5, 1),
+        );
+        let mut fx = inner.x + 6;
+        let active_fps = app.config.general.wallpaper_fps;
+        for (fps, lbl) in [(0u8, " Off "), (10u8, " 10 "), (20u8, " 20 "), (30u8, " 30 ")] {
+            let bw = lbl.chars().count() as u16;
+            if fx + bw > inner.x + inner.width {
+                break;
+            }
+            let r = Rect::new(fx, fy, bw, 1);
+            app.hits.quick_tray_fps_btns.push((r, fps));
+            let st = if active_fps == fps {
+                Style::default().bg(pal.pill_bg).fg(pal.pill_fg).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
+            };
+            frame.render_widget(Paragraph::new(Span::styled(lbl, st)), r);
+            fx += bw + 1;
+        }
+        if active_fps > 0 && app.wallpaper.is_animated() {
+            let note = if let Some(reason) = app.wallpaper_pause_reason() {
+                Some(format!("· {reason}"))
+            } else if app.effective_wallpaper_fps() < active_fps {
+                Some(format!("· {}fps", app.effective_wallpaper_fps()))
+            } else {
+                None
+            };
+            if let Some(note) = note {
+                let rem = (inner.x + inner.width).saturating_sub(fx);
+                if rem >= 4 {
+                    frame.render_widget(
+                        Paragraph::new(Span::styled(
+                            note.chars().take(rem as usize).collect::<String>(),
+                            Style::default().fg(pal.fg_muted),
+                        )),
+                        Rect::new(fx, fy, rem, 1),
+                    );
+                }
+            }
+        }
+    }
+
+    // Bottom row: Quick actions
     let mut ax = inner.x + 1;
     for (id, lbl) in [("palette", " ⌘ Palette (Ctrl+K) "), ("settings", " ⚙ Settings ")] {
         let bw = lbl.chars().count() as u16;

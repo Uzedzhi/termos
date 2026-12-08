@@ -342,6 +342,7 @@ pub struct HitRegions {
     pub notes_new_btn: Option<Rect>,
     pub settings_theme_btns: Vec<(Rect, ThemePreset)>,
     pub settings_wp_btns: Vec<(Rect, String)>,
+    pub settings_fps_btns: Vec<(Rect, u8)>,
     pub settings_action_btns: Vec<(Rect, &'static str)>,
     pub settings_editor_btns: Vec<(Rect, &'static str)>,
     pub ai_install_btn: Option<Rect>,
@@ -369,6 +370,7 @@ pub struct HitRegions {
     pub quick_tray_vol_btns: Vec<(Rect, i8)>,
     pub quick_tray_theme_btns: Vec<(Rect, ThemePreset)>,
     pub quick_tray_wp_btns: Vec<(Rect, &'static str)>,
+    pub quick_tray_fps_btns: Vec<(Rect, u8)>,
     pub quick_tray_action_btns: Vec<(Rect, &'static str)>,
     pub windows: Vec<WindowHit>,
     pub desktop_area: Rect,
@@ -451,6 +453,7 @@ pub struct App {
     pub palette_query: String,
     pub palette_selected: usize,
     pub quick_tray_open: bool,
+    pub is_ssh: bool,
     pub audio_volume: Option<(u8, bool)>,
     pub notes_lines: Vec<String>,
     pub drag: Option<DragMode>,
@@ -559,6 +562,8 @@ impl App {
             palette_query: String::new(),
             palette_selected: 0,
             quick_tray_open: false,
+            is_ssh: env::var_os("SSH_CONNECTION").is_some_and(|v| !v.is_empty())
+                || env::var_os("SSH_TTY").is_some_and(|v| !v.is_empty()),
             audio_volume: None,
             notes_lines,
             drag: None,
@@ -1713,6 +1718,91 @@ impl App {
             ("Wallpaper", "Wallpaper: Matrix (Digital Rain)", ""),
             ("Wallpaper", "Wallpaper: Nebula (2x2 Quadrant)", ""),
         ]
+    }
+
+    pub fn set_wallpaper_fps(&mut self, fps: u8) {
+        self.config.general.wallpaper_fps = fps.min(30);
+        if !self.config_save_protected
+            && let Ok(p) = config_path()
+        {
+            let _ = save_config(&p, &self.config);
+        }
+    }
+
+    pub fn has_fullscreen_window(&self) -> bool {
+        self.current_ws().focused.is_some_and(|fid| {
+            self.current_ws()
+                .windows
+                .iter()
+                .any(|w| w.id == fid && !w.minimized && w.maximized)
+        })
+    }
+
+    pub fn is_desktop_covered(&self) -> bool {
+        if self.has_fullscreen_window() {
+            return true;
+        }
+        let desk = self.hits.desktop_area;
+        let desk_cells = u32::from(desk.width) * u32::from(desk.height);
+        if desk_cells == 0 {
+            return false;
+        }
+        self.current_ws().visible_windows().into_iter().any(|w| {
+            if w.maximized {
+                return true;
+            }
+            w.rect.is_some_and(|r| {
+                let inter = r.intersection(desk);
+                let covered = u32::from(inter.width) * u32::from(inter.height);
+                covered.saturating_mul(10) >= desk_cells.saturating_mul(9)
+            })
+        })
+    }
+
+    pub fn wallpaper_pause_reason(&self) -> Option<&'static str> {
+        if self.has_fullscreen_window() {
+            return Some("Fullscreen");
+        }
+        if self.is_desktop_covered() {
+            return Some("Covered");
+        }
+        if self.config.general.wallpaper_power_save {
+            if self.is_ssh {
+                return Some("SSH");
+            }
+            if !self.telemetry.battery_charging
+                && self.telemetry.battery_pct.is_some_and(|b| b <= 20)
+            {
+                return Some("Battery");
+            }
+        }
+        None
+    }
+
+    pub fn effective_wallpaper_fps(&self) -> u8 {
+        let configured = self.config.general.wallpaper_fps.min(30);
+        if !self.wallpaper.is_animated() || configured == 0 {
+            return 0;
+        }
+        if self.wallpaper_pause_reason().is_some() {
+            return 0;
+        }
+        if self.config.general.wallpaper_power_save
+            && !self.telemetry.battery_charging
+            && self.telemetry.battery_pct.is_some_and(|b| b <= 40)
+        {
+            return configured.min(10);
+        }
+        configured
+    }
+
+    pub fn wallpaper_frame_interval(&self) -> Option<std::time::Duration> {
+        let fps = self.effective_wallpaper_fps();
+        if fps == 0 {
+            None
+        } else {
+            Some(std::time::Duration::from_millis((1000 / u64::from(fps)).max(16)))
+        }
     }
 
     pub fn filtered_palette_commands(&self) -> Vec<(usize, &'static str, &'static str, &'static str)> {
@@ -3440,6 +3530,10 @@ impl App {
                     }
                     return;
                 }
+                if let Some(fps) = hit_find(&self.hits.quick_tray_fps_btns, col, row) {
+                    self.set_wallpaper_fps(fps);
+                    return;
+                }
                 if let Some(act) = hit_find(&self.hits.quick_tray_action_btns, col, row) {
                     self.quick_tray_open = false;
                     match act {
@@ -3961,6 +4055,12 @@ impl App {
                                             let _ = save_config(&p, &self.config);
                                         }
                                     }
+                                    return;
+                                }
+                            }
+                            for (r, fps) in self.hits.settings_fps_btns.clone() {
+                                if rect_contains(r, col, row) {
+                                    self.set_wallpaper_fps(fps);
                                     return;
                                 }
                             }
@@ -4621,5 +4721,74 @@ mod tests {
         let r0 = ws.windows[0].rect.expect("rect 0");
         let r1 = ws.windows[1].rect.expect("rect 1");
         assert!(r0.x != r1.x);
+    }
+}
+
+#[cfg(test)]
+mod wallpaper_motion_tests {
+    use super::*;
+
+    fn test_app() -> App {
+        let mut cfg = TermosConfig::default();
+        cfg.general.wallpaper = "alpine".to_string();
+        cfg.general.wallpaper_fps = 20;
+        cfg.general.wallpaper_power_save = true;
+        let mut app = App::new(&cfg, Some(1), true).expect("create test app");
+        app.is_ssh = false;
+        app.telemetry.battery_pct = None;
+        app.telemetry.battery_charging = false;
+        app.hits.desktop_area = Rect::new(0, 1, 100, 30);
+        app
+    }
+
+    #[test]
+    fn wallpaper_fps_pauses_when_fullscreen_or_covered() {
+        let mut app = test_app();
+        assert_eq!(app.effective_wallpaper_fps(), 20);
+        assert_eq!(
+            app.wallpaper_frame_interval(),
+            Some(std::time::Duration::from_millis(50))
+        );
+
+        let id = AppId::BuiltIn(BuiltInApp::Terminal);
+        app.current_ws_mut().windows.push(WindowState {
+            id,
+            rect: Some(Rect::new(0, 1, 100, 30)),
+            minimized: false,
+            maximized: false,
+        });
+        app.current_ws_mut().focused = Some(id);
+        assert!(app.is_desktop_covered());
+        assert_eq!(app.wallpaper_pause_reason(), Some("Covered"));
+        assert_eq!(app.effective_wallpaper_fps(), 0);
+        assert_eq!(app.wallpaper_frame_interval(), None);
+
+        app.current_ws_mut().windows[0].maximized = true;
+        assert!(app.has_fullscreen_window());
+        assert_eq!(app.wallpaper_pause_reason(), Some("Fullscreen"));
+        assert_eq!(app.effective_wallpaper_fps(), 0);
+    }
+
+    #[test]
+    fn wallpaper_fps_respects_battery_and_ssh_power_save() {
+        let mut app = test_app();
+
+        app.telemetry.battery_pct = Some(30);
+        app.telemetry.battery_charging = false;
+        assert_eq!(app.effective_wallpaper_fps(), 10);
+
+        app.telemetry.battery_pct = Some(15);
+        assert_eq!(app.wallpaper_pause_reason(), Some("Battery"));
+        assert_eq!(app.effective_wallpaper_fps(), 0);
+
+        app.telemetry.battery_charging = true;
+        assert_eq!(app.effective_wallpaper_fps(), 20);
+
+        app.is_ssh = true;
+        assert_eq!(app.wallpaper_pause_reason(), Some("SSH"));
+        assert_eq!(app.effective_wallpaper_fps(), 0);
+
+        app.config.general.wallpaper_power_save = false;
+        assert_eq!(app.effective_wallpaper_fps(), 20);
     }
 }

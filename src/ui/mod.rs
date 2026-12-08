@@ -47,6 +47,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.notes_new_btn = None;
     app.hits.settings_theme_btns.clear();
     app.hits.settings_wp_btns.clear();
+    app.hits.settings_fps_btns.clear();
     app.hits.settings_action_btns.clear();
     app.hits.settings_editor_btns.clear();
     app.hits.ai_install_btn = None;
@@ -65,6 +66,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.quick_tray_vol_btns.clear();
     app.hits.quick_tray_theme_btns.clear();
     app.hits.quick_tray_wp_btns.clear();
+    app.hits.quick_tray_fps_btns.clear();
     app.hits.quick_tray_action_btns.clear();
     app.hits.term_tabs.clear();
     app.hits.term_close_btns.clear();

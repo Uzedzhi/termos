@@ -24,6 +24,10 @@ pub struct GeneralConfig {
     pub tick_ms: u64,
     #[serde(default = "default_wallpaper")]
     pub wallpaper: String,
+    #[serde(default = "default_wallpaper_fps")]
+    pub wallpaper_fps: u8,
+    #[serde(default = "default_wallpaper_power_save")]
+    pub wallpaper_power_save: bool,
     #[serde(default)]
     pub git_client: Option<String>,
     #[serde(default)]
@@ -57,6 +61,14 @@ fn default_wallpaper() -> String {
     "alpine".to_string()
 }
 
+fn default_wallpaper_fps() -> u8 {
+    20
+}
+
+fn default_wallpaper_power_save() -> bool {
+    true
+}
+
 impl Default for GeneralConfig {
     fn default() -> Self {
         let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
@@ -66,6 +78,8 @@ impl Default for GeneralConfig {
             mouse_enabled: true,
             tick_ms: 250,
             wallpaper: default_wallpaper(),
+            wallpaper_fps: default_wallpaper_fps(),
+            wallpaper_power_save: default_wallpaper_power_save(),
             git_client: None,
             code_editor: None,
             pinned_builtins: None,
@@ -94,6 +108,8 @@ impl Default for TermosConfig {
                 mouse_enabled: true,
                 tick_ms: 250,
                 wallpaper: default_wallpaper(),
+                wallpaper_fps: default_wallpaper_fps(),
+                wallpaper_power_save: default_wallpaper_power_save(),
                 git_client: None,
                 code_editor: None,
                 pinned_builtins: None,
@@ -437,6 +453,7 @@ impl TermosConfig {
     pub fn sanitize(&mut self) {
         self.general.tick_ms = self.general.tick_ms.clamp(50, 5_000);
         self.general.default_workspace = self.general.default_workspace.clamp(1, 4);
+        self.general.wallpaper_fps = self.general.wallpaper_fps.min(30);
         self.general.wallpaper = crate::notifications::sanitize_ipc_text(&self.general.wallpaper)
             .chars()
             .take(128)
@@ -596,5 +613,23 @@ mod tests {
         assert_eq!(cfg.apps.len(), 3);
         let names: Vec<&str> = cfg.apps.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, vec!["Foo", "Foo (2)", "Foo (3)"]);
+    }
+
+    #[test]
+    fn sanitize_clamps_wallpaper_fps_and_defaults_power_save() {
+        let mut cfg = TermosConfig::default();
+        assert_eq!(cfg.general.wallpaper_fps, 20);
+        assert!(cfg.general.wallpaper_power_save);
+
+        cfg.general.wallpaper_fps = 120;
+        cfg.sanitize();
+        assert_eq!(cfg.general.wallpaper_fps, 30);
+
+        cfg.general.wallpaper_fps = 0;
+        cfg.general.wallpaper_power_save = false;
+        let raw = toml::to_string_pretty(&cfg).expect("serialize");
+        let parsed: TermosConfig = toml::from_str(&raw).expect("deserialize");
+        assert_eq!(parsed.general.wallpaper_fps, 0);
+        assert!(!parsed.general.wallpaper_power_save);
     }
 }

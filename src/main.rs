@@ -297,7 +297,6 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
     let mut terminal = Terminal::new(backend)?;
     terminal.clear()?;
 
-    const WALLPAPER_FRAME_INTERVAL: Duration = Duration::from_millis(50); // 20 FPS
     let tick_rate = Duration::from_millis(cfg.general.tick_ms.clamp(50, 5_000));
     let mut last_tick = Instant::now();
     let mut last_wp_frame = Instant::now();
@@ -329,9 +328,9 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
             let tick_timeout = tick_rate
                 .checked_sub(last_tick.elapsed())
                 .unwrap_or_else(|| Duration::from_secs(0));
-            let wp_animated = app.wallpaper.is_animated();
-            let timeout = if wp_animated {
-                let wp_timeout = WALLPAPER_FRAME_INTERVAL
+            let wp_interval = app.wallpaper_frame_interval();
+            let timeout = if let Some(interval) = wp_interval {
+                let wp_timeout = interval
                     .checked_sub(last_wp_frame.elapsed())
                     .unwrap_or_else(|| Duration::from_secs(0));
                 tick_timeout.min(wp_timeout)
@@ -440,7 +439,9 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
             if app.any_pty_dirty() {
                 needs_redraw = true;
             }
-            if wp_animated && last_wp_frame.elapsed() >= WALLPAPER_FRAME_INTERVAL {
+            if let Some(interval) = app.wallpaper_frame_interval()
+                && last_wp_frame.elapsed() >= interval
+            {
                 ui::wallpaper::advance_animation_frame();
                 last_wp_frame = Instant::now();
                 needs_redraw = true;

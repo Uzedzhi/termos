@@ -149,6 +149,67 @@ pub fn draw_settings_view(frame: &mut Frame, app: &mut App, area: Rect) {
         sec2[0],
     );
 
+    // Motion / FPS selector on sec2[1]
+    {
+        let mut fx = sec2[1].x;
+        let fy = sec2[1].y;
+        let max_x = sec2[1].x.saturating_add(sec2[1].width);
+        let lbl = "Motion ";
+        let lw = lbl.chars().count() as u16;
+        if fx + lw < max_x {
+            frame.render_widget(
+                Paragraph::new(Span::styled(lbl, Style::default().fg(pal.fg_muted))),
+                Rect::new(fx, fy, lw, 1),
+            );
+            fx += lw;
+        }
+        let active_fps = app.config.general.wallpaper_fps;
+        for (fps, pill) in [
+            (0u8, " Off "),
+            (10u8, " 10 FPS "),
+            (20u8, " 20 FPS "),
+            (30u8, " 30 FPS "),
+        ] {
+            let bw = pill.chars().count() as u16;
+            if fx + bw > max_x {
+                break;
+            }
+            let r = Rect::new(fx, fy, bw, 1);
+            app.hits.settings_fps_btns.push((r, fps));
+            let st = if active_fps == fps {
+                Style::default()
+                    .bg(pal.pill_bg)
+                    .fg(pal.pill_fg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().bg(pal.keycap_bg).fg(pal.fg_dim)
+            };
+            frame.render_widget(Paragraph::new(Span::styled(pill, st)), r);
+            fx += bw + 1;
+        }
+        if active_fps > 0 && app.wallpaper.is_animated() {
+            let status = if let Some(reason) = app.wallpaper_pause_reason() {
+                Some(format!(" · Auto-paused ({reason})"))
+            } else if app.effective_wallpaper_fps() < active_fps {
+                Some(format!(" · Eco ({} FPS)", app.effective_wallpaper_fps()))
+            } else {
+                None
+            };
+            if let Some(status) = status {
+                let rem = max_x.saturating_sub(fx);
+                if rem >= 6 {
+                    frame.render_widget(
+                        Paragraph::new(Span::styled(
+                            status.chars().take(rem as usize).collect::<String>(),
+                            Style::default().fg(pal.fg_muted),
+                        )),
+                        Rect::new(fx, fy, rem, 1),
+                    );
+                }
+            }
+        }
+    }
+
     let mut wp_options: Vec<(String, String)> = vec![
         ("contour".to_string(), " ◌ Contour ".to_string()),
         ("starfield".to_string(), " ✦ Starfield ".to_string()),
