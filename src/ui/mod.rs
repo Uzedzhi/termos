@@ -62,6 +62,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.hits.palette_modal = None;
     app.hits.palette_rows.clear();
     app.hits.quick_tray_btn = None;
+    app.hits.quit_btn = None;
     app.hits.quick_tray_modal = None;
     app.hits.quick_tray_vol_btns.clear();
     app.hits.quick_tray_theme_btns.clear();
@@ -234,6 +235,8 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
             Style::default().fg(bat_col).bg(pal.topbar_bg),
         ));
     }
+    let quit_lbl = " × Quit ";
+    let quit_w = Span::raw(quit_lbl).width() as u16;
     tray_spans.push(Span::styled("  │  ", Style::default().fg(pal.dock_border).bg(pal.topbar_bg)));
     tray_spans.push(Span::styled(
         format!("{now} "),
@@ -242,16 +245,38 @@ fn draw_top_bar(frame: &mut Frame, app: &mut App, area: Rect) {
             .bg(pal.topbar_bg)
             .add_modifier(Modifier::BOLD),
     ));
+    tray_spans.push(Span::styled(" ", Style::default().bg(pal.topbar_bg)));
+    tray_spans.push(Span::styled(
+        quit_lbl,
+        Style::default()
+            .fg(theme::RED)
+            .bg(pal.tb_active_bg)
+            .add_modifier(Modifier::BOLD),
+    ));
     let tray = Line::from(tray_spans);
     let tray_w = tray.width() as u16;
     let tray_rx = if area.width > tray_w.saturating_add(20) {
         let rx = area.x + area.width - tray_w;
         app.hits.wallpaper_btn = Some(Rect::new(rx, area.y, wp_w, 1));
-        app.hits.quick_tray_btn = Some(Rect::new(rx + wp_w, area.y, tray_w.saturating_sub(wp_w), 1));
+        let quick_w = tray_w.saturating_sub(wp_w).saturating_sub(quit_w);
+        app.hits.quick_tray_btn = Some(Rect::new(rx + wp_w, area.y, quick_w, 1));
+        app.hits.quit_btn = Some(Rect::new(rx + tray_w - quit_w, area.y, quit_w, 1));
         frame.render_widget(Paragraph::new(tray), Rect::new(rx, area.y, tray_w, 1));
         rx
     } else {
-        area.x.saturating_add(area.width)
+        let rx = area.x + area.width.saturating_sub(quit_w);
+        app.hits.quit_btn = Some(Rect::new(rx, area.y, quit_w, 1));
+        frame.render_widget(
+            Paragraph::new(Span::styled(
+                quit_lbl,
+                Style::default()
+                    .fg(theme::RED)
+                    .bg(pal.tb_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Rect::new(rx, area.y, quit_w, 1),
+        );
+        rx
     };
 
     if let Some(focused) = app.current_ws().focused {
