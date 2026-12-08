@@ -132,7 +132,7 @@ impl PtyTerminal {
                 return Err(e);
             }
         };
-        let parser = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 200)));
+        let parser = Arc::new(Mutex::new(vt100::Parser::new(rows, cols, 2_000)));
         let dirty = Arc::new(AtomicBool::new(true));
         let dirty_bg = Arc::clone(&dirty);
 
@@ -204,6 +204,100 @@ impl PtyTerminal {
 
     pub fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn scrollback_offset(&self) -> usize {
+        self.parser
+            .lock()
+            .map(|p| p.screen().scrollback())
+            .unwrap_or(0)
+    }
+
+    pub fn set_scrollback(&mut self, rows: usize) {
+        if let Ok(mut p) = self.parser.lock() {
+            p.set_scrollback(rows.min(2_000));
+            self.dirty.store(true, Ordering::Release);
+        }
+    }
+
+    pub fn scroll_up(&mut self, lines: usize) {
+        let cur = self.scrollback_offset();
+        self.set_scrollback(cur.saturating_add(lines));
+    }
+
+    pub fn scroll_down(&mut self, lines: usize) {
+        let cur = self.scrollback_offset();
+        self.set_scrollback(cur.saturating_sub(lines));
+    }
+
+    pub fn reset_scrollback(&mut self) {
+        if self.scrollback_offset() > 0 {
+            self.set_scrollback(0);
+        }
+    }
+
+    pub fn mouse_protocol_active(&self) -> bool {
+        self.parser
+            .lock()
+            .map(|p| p.screen().mouse_protocol_mode() != vt100::MouseProtocolMode::None)
+            .unwrap_or(false)
+    }
+
+    /// Scan scrollback history for case-insensitive occurrences of `query`.
+    /// Returns unique scrollback offsets (newest-first) where `query` appears.
+    pub fn find_in_scrollback(&self, query: &str) -> Vec<usize> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let Ok(mut p) = self.parser.lock() else {
+            return Vec::new();
+        };
+        let saved = p.screen().scrollback();
+        let (rows, _) = p.screen().size();
+        let step = rows.max(1) as usize;
+        let mut matches = Vec::new();
+        let mut offset = 0usize;
+        let mut prev_actual = usize::MAX;
+
+        loop {
+            p.set_scrollback(offset);
+            let actual = p.screen().scrollback();
+            if actual == prev_actual {
+                break;
+            }
+            prev_actual = actual;
+            let page_text = p.screen().contents().to_lowercase();
+            if page_text.contains(&needle) {
+                matches.push(actual);
+                if matches.len() >= 128 {
+                    break;
+                }
+            }
+            if offset >= 2_000 {
+                break;
+            }
+            offset = offset.saturating_add(step).min(2_000);
+        }
+
+        p.set_scrollback(saved);
+        matches
+    }
+
+    /// Extract visible screen text between two (col, row) coordinates (inclusive).
+    pub fn extract_text_range(&self, start: (u16, u16), end: (u16, u16)) -> String {
+        let Ok(p) = self.parser.lock() else {
+            return String::new();
+        };
+        extract_screen_range(p.screen(), start, end)
+    }
+
+    /// Extract all non-empty visible lines from the current viewport.
+    pub fn visible_text(&self) -> String {
+        let Ok(p) = self.parser.lock() else {
+            return String::new();
+        };
+        p.screen().contents()
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
@@ -339,14 +433,56 @@ impl PtyTerminal {
 
     /// Render the vt100 screen with refined truecolor/ANSI styles directly into a ratatui Frame.
     pub fn render(&mut self, frame: &mut Frame, area: Rect, default_fg: Color, default_bg: Color, focused: bool) {
+        self.render_with_overlay(frame, area, default_fg, default_bg, focused, None, None);
+    }
+
+    /// Render the vt100 screen with optional copy-selection highlight and search-match highlight.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_overlay(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        default_fg: Color,
+        default_bg: Color,
+        focused: bool,
+        selection: Option<((u16, u16), (u16, u16))>,
+        search_query: Option<&str>,
+    ) {
         self.resize(area.width, area.height);
         let Ok(p) = self.parser.lock() else {
             return;
         };
         let screen = p.screen();
         let buf = frame.buffer_mut();
+        let norm_sel = selection.map(|(a, b)| normalize_selection(a, b));
+        let needle = search_query
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty());
 
         for row in 0..area.height {
+            let mut match_cols: Vec<bool> = Vec::new();
+            if let Some(ref q) = needle {
+                let mut line_chars = Vec::with_capacity(area.width as usize);
+                for c in 0..area.width {
+                    let ch = screen
+                        .cell(row, c)
+                        .and_then(|cell| cell.contents().chars().next())
+                        .unwrap_or(' ');
+                    line_chars.push(ch.to_lowercase().next().unwrap_or(ch));
+                }
+                let q_chars: Vec<char> = q.chars().collect();
+                match_cols.resize(area.width as usize, false);
+                if !q_chars.is_empty() && line_chars.len() >= q_chars.len() {
+                    for start_c in 0..=line_chars.len() - q_chars.len() {
+                        if line_chars[start_c..start_c + q_chars.len()] == q_chars[..] {
+                            for m in &mut match_cols[start_c..start_c + q_chars.len()] {
+                                *m = true;
+                            }
+                        }
+                    }
+                }
+            }
+
             for col in 0..area.width {
                 let Some(cell) = screen.cell(row, col) else {
                     continue;
@@ -361,6 +497,16 @@ impl PtyTerminal {
                 let mut bg = map_vt_color(cell.bgcolor(), default_bg);
                 if cell.inverse() {
                     std::mem::swap(&mut fg, &mut bg);
+                }
+
+                let is_selected = norm_sel.is_some_and(|(s, e)| cell_in_selection(col, row, s, e));
+                let is_match = match_cols.get(col as usize).copied().unwrap_or(false);
+                if is_selected {
+                    fg = Color::Rgb(16, 18, 22);
+                    bg = Color::Rgb(148, 198, 208);
+                } else if is_match {
+                    fg = Color::Rgb(16, 18, 22);
+                    bg = Color::Rgb(232, 198, 134);
                 }
 
                 let mut style = Style::default().fg(fg).bg(bg);
@@ -385,7 +531,7 @@ impl PtyTerminal {
                 }
             }
         }
-        if focused && !screen.hide_cursor() && area.width > 0 && area.height > 0 {
+        if focused && screen.scrollback() == 0 && !screen.hide_cursor() && area.width > 0 && area.height > 0 {
             let (cr, cc) = screen.cursor_position();
             let cx = area.x + cc.min(area.width - 1);
             let cy = area.y + cr.min(area.height - 1);
@@ -418,6 +564,56 @@ fn map_vt_color(c: vt100::Color, fallback: Color) -> Color {
     }
 }
 
+fn normalize_selection(a: (u16, u16), b: (u16, u16)) -> ((u16, u16), (u16, u16)) {
+    if (a.1, a.0) <= (b.1, b.0) {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+fn cell_in_selection(col: u16, row: u16, start: (u16, u16), end: (u16, u16)) -> bool {
+    let pos = (row, col);
+    let s = (start.1, start.0);
+    let e = (end.1, end.0);
+    pos >= s && pos <= e
+}
+
+fn extract_screen_range(screen: &vt100::Screen, start: (u16, u16), end: (u16, u16)) -> String {
+    let ((sc, sr), (ec, er)) = normalize_selection(start, end);
+    let (rows, cols) = screen.size();
+    if rows == 0 || cols == 0 {
+        return String::new();
+    }
+    let sr = sr.min(rows.saturating_sub(1));
+    let er = er.min(rows.saturating_sub(1));
+    let mut out_lines = Vec::new();
+    for r in sr..=er {
+        let c0 = if r == sr { sc } else { 0 };
+        let c1 = if r == er {
+            ec.min(cols.saturating_sub(1))
+        } else {
+            cols.saturating_sub(1)
+        };
+        let mut line = String::new();
+        for c in c0..=c1 {
+            if let Some(cell) = screen.cell(r, c) {
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let txt = cell.contents();
+                if txt.is_empty() {
+                    line.push(' ');
+                } else {
+                    line.push_str(&txt);
+                }
+            }
+        }
+        out_lines.push(line.trim_end().to_string());
+    }
+    out_lines.join("\n").trim_end().to_string()
+}
+
 pub fn sanitize_paste_payload(text: &str) -> String {
     text.chars()
         .filter(|&c| {
@@ -444,5 +640,15 @@ mod tests {
         assert!(!clean.contains('\u{009b}'));
         assert!(clean.contains("hello"));
         assert!(clean.ends_with("\n\t"));
+    }
+
+    #[test]
+    fn extract_screen_range_handles_reversed_and_multiline_selection() {
+        let mut parser = vt100::Parser::new(4, 20, 100);
+        parser.process(b"hello world\r\nsecond line here");
+        let single = extract_screen_range(parser.screen(), (10, 0), (6, 0));
+        assert_eq!(single, "world");
+        let multi = extract_screen_range(parser.screen(), (6, 0), (5, 1));
+        assert_eq!(multi, "world\nsecond");
     }
 }
