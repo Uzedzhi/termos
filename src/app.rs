@@ -1680,7 +1680,7 @@ impl App {
             );
             self.store_console_title = format!("{} ({})", entry.name, self.pkg_manager.label());
             self.store_console_focused = true;
-            match PtyTerminal::spawn("/bin/sh", &["-c", &banner], &[], 96, 10, None) {
+            match PtyTerminal::spawn_with_scrollback("/bin/sh", &["-c", &banner], &[], 96, 10, None, 256) {
                 Ok(pty) => {
                     self.store_installing = Some((idx, false));
                     self.store_console_pty = Some(pty);
@@ -1732,7 +1732,7 @@ impl App {
         );
         self.store_console_title = format!("Update {}", entry.name);
         self.store_console_focused = true;
-        match PtyTerminal::spawn("/bin/sh", &["-c", &banner], &[], 96, 10, None) {
+        match PtyTerminal::spawn_with_scrollback("/bin/sh", &["-c", &banner], &[], 96, 10, None, 256) {
             Ok(pty) => {
                 self.store_installing = Some((idx, false));
                 self.store_console_pty = Some(pty);
@@ -2172,7 +2172,7 @@ impl App {
         );
         self.store_console_title = format!("Uninstall {}", entry.name);
         self.store_console_focused = true;
-        match PtyTerminal::spawn("/bin/sh", &["-c", &banner], &[], 96, 10, None) {
+        match PtyTerminal::spawn_with_scrollback("/bin/sh", &["-c", &banner], &[], 96, 10, None, 256) {
             Ok(pty) => {
                 self.store_installing = Some((idx, true));
                 self.store_console_pty = Some(pty);
@@ -2234,7 +2234,7 @@ impl App {
             };
             self.store_console_title = format!("{} check", entry.name);
             self.store_console_focused = false;
-            match PtyTerminal::spawn("/bin/sh", &["-c", &check], &[], 96, 10, None) {
+            match PtyTerminal::spawn_with_scrollback("/bin/sh", &["-c", &check], &[], 96, 10, None, 256) {
                 Ok(pty) => self.store_console_pty = Some(pty),
                 Err(e) => {
                     self.store_console_pty = None;
@@ -3122,7 +3122,7 @@ impl App {
             return;
         }
         let num = self.next_term_tab_id;
-        match PtyTerminal::spawn(&self.shell_path, &[], &[], 90, 26, None) {
+        match PtyTerminal::spawn_with_scrollback(&self.shell_path, &[], &[], 90, 26, None, 1_000) {
             Ok(pty) => {
                 self.term_spawn_failed = false;
                 self.next_term_tab_id += 1;
@@ -3167,7 +3167,7 @@ impl App {
                 tab.split = None;
                 tab.focus_split = false;
             } else if can_split {
-                if let Ok(pty) = PtyTerminal::spawn(&shell, &[], &[], 60, 26, None) {
+                if let Ok(pty) = PtyTerminal::spawn_with_scrollback(&shell, &[], &[], 60, 26, None, 1_000) {
                     tab.split = Some(pty);
                     tab.focus_split = true;
                 }
