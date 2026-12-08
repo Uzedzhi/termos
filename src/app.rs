@@ -1103,6 +1103,7 @@ impl App {
                     self.pending_store_uninstall = None;
                 }
                 AppId::BuiltIn(BuiltInApp::Monitor) => {
+                self.telemetry.refresh(true);
                     self.pending_kill_pid = None;
                 }
                 other => {
@@ -1268,10 +1269,27 @@ impl App {
         }
     }
 
+    pub fn has_active_pty(&self) -> bool {
+        !self.ptys.is_empty() || !self.term_tabs.is_empty() || self.store_console_pty.is_some()
+    }
+
+    pub fn any_pty_dirty(&self) -> bool {
+        self.ptys.values().any(PtyTerminal::take_dirty)
+            || self.term_tabs.iter().any(|t| {
+                t.primary.take_dirty() || t.split.as_ref().is_some_and(PtyTerminal::take_dirty)
+            })
+            || self.store_console_pty.as_ref().is_some_and(PtyTerminal::take_dirty)
+    }
+
     pub fn on_tick(&mut self) {
         self.tick_count = self.tick_count.wrapping_add(1);
         self.reap_exited_ptys();
-        self.telemetry.refresh();
+        let monitor_visible = self
+            .current_ws()
+            .windows
+            .iter()
+            .any(|w| w.id == AppId::BuiltIn(BuiltInApp::Monitor) && !w.minimized);
+        self.telemetry.refresh(monitor_visible);
         if let Some(bat) = self.telemetry.battery_pct {
             if !self.telemetry.battery_charging && bat <= 15 && !self.low_battery_warned {
                 self.low_battery_warned = true;
@@ -3403,45 +3421,37 @@ impl App {
 
         if self.quick_tray_open {
             if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) {
-                for (r, delta) in self.hits.quick_tray_vol_btns.clone() {
-                    if rect_contains(r, col, row) {
-                        crate::sysinfo::adjust_audio_volume(delta);
-                        self.audio_volume = crate::sysinfo::read_audio_volume();
-                        return;
-                    }
+                if let Some(delta) = hit_find(&self.hits.quick_tray_vol_btns, col, row) {
+                    crate::sysinfo::adjust_audio_volume(delta);
+                    self.audio_volume = crate::sysinfo::read_audio_volume();
+                    return;
                 }
-                for (r, preset) in self.hits.quick_tray_theme_btns.clone() {
-                    if rect_contains(r, col, row) {
-                        self.apply_theme_preset(preset);
-                        return;
-                    }
+                if let Some(preset) = hit_find(&self.hits.quick_tray_theme_btns, col, row) {
+                    self.apply_theme_preset(preset);
+                    return;
                 }
-                for (r, slug) in self.hits.quick_tray_wp_btns.clone() {
-                    if rect_contains(r, col, row) {
-                        self.wallpaper = WallpaperKind::from_spec(slug, &self.custom_wallpapers);
-                        self.config.general.wallpaper = slug.to_string();
-                        if !self.config_save_protected
-                            && let Ok(p) = config_path()
-                        {
-                            let _ = save_config(&p, &self.config);
+                if let Some(slug) = hit_find(&self.hits.quick_tray_wp_btns, col, row) {
+                    self.wallpaper = WallpaperKind::from_spec(slug, &self.custom_wallpapers);
+                    self.config.general.wallpaper = slug.to_string();
+                    if !self.config_save_protected
+                        && let Ok(p) = config_path()
+                    {
+                        let _ = save_config(&p, &self.config);
+                    }
+                    return;
+                }
+                if let Some(act) = hit_find(&self.hits.quick_tray_action_btns, col, row) {
+                    self.quick_tray_open = false;
+                    match act {
+                        "palette" => {
+                            self.palette_open = true;
+                            self.palette_query.clear();
+                            self.palette_selected = 0;
                         }
-                        return;
+                        "settings" => self.open_app(AppId::BuiltIn(BuiltInApp::Settings)),
+                        _ => {}
                     }
-                }
-                for (r, act) in self.hits.quick_tray_action_btns.clone() {
-                    if rect_contains(r, col, row) {
-                        self.quick_tray_open = false;
-                        match act {
-                            "palette" => {
-                                self.palette_open = true;
-                                self.palette_query.clear();
-                                self.palette_selected = 0;
-                            }
-                            "settings" => self.open_app(AppId::BuiltIn(BuiltInApp::Settings)),
-                            _ => {}
-                        }
-                        return;
-                    }
+                    return;
                 }
                 if self.hits.quick_tray_modal.is_some_and(|m| !rect_contains(m, col, row)) {
                     self.quick_tray_open = false;
@@ -4440,6 +4450,10 @@ fn load_notes(path: &std::path::Path) -> NoteLoadResult {
 fn save_notes(path: &std::path::Path, lines: &[String]) -> Result<()> {
     let body = lines.join("\n");
     crate::config::atomic_write_private(path, body.as_bytes(), 0o600, true)
+}
+
+fn hit_find<T: Clone>(hits: &[(Rect, T)], col: u16, row: u16) -> Option<T> {
+    hits.iter().find(|(r, _)| rect_contains(*r, col, row)).map(|(_, v)| v.clone())
 }
 
 fn rect_contains(r: Rect, x: u16, y: u16) -> bool {
