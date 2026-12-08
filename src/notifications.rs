@@ -433,6 +433,8 @@ pub fn extract_latest_tag_from_json(json: &str) -> Option<String> {
 }
 
 static BG_TOAST_BUS: std::sync::OnceLock<std::sync::Mutex<Vec<Toast>>> = std::sync::OnceLock::new();
+static RESTART_TARGET: std::sync::OnceLock<std::sync::Mutex<Option<PathBuf>>> =
+    std::sync::OnceLock::new();
 
 fn push_bg_toast(toast: Toast) {
     let bus = BG_TOAST_BUS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
@@ -446,6 +448,27 @@ pub fn drain_bg_toasts() -> Vec<Toast> {
         return Vec::new();
     };
     bus.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default()
+}
+
+pub fn take_restart_target() -> Option<PathBuf> {
+    let target = RESTART_TARGET.get()?;
+    target.lock().ok()?.take()
+}
+
+/// Returns the user-owned directory of the currently running `termos` binary so self-updates
+/// replace the active executable in-place instead of leaving a stale copy earlier in PATH.
+pub fn resolve_update_install_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let parent = exe.parent()?;
+    let meta = fs::metadata(parent).ok()?;
+    if !meta.is_dir() || meta.permissions().readonly() {
+        return None;
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::uid(&meta) != crate::config::current_uid() {
+        return None;
+    }
+    Some(parent.to_path_buf())
 }
 
 pub fn spawn_update_check() {
@@ -478,19 +501,50 @@ pub fn spawn_update_check() {
 
 pub fn spawn_self_update(tag: String) {
     std::thread::spawn(move || {
-        let ok = std::process::Command::new("sh")
-            .args([
-                "-c",
-                "curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh",
-            ])
-            .output()
-            .is_ok_and(|o| o.status.success());
-        let t = if ok {
-            Toast::new(format!("Updated {tag}"), "Restart TermOS", None, None)
+        let install_dir = resolve_update_install_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".local/bin")));
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args([
+            "-c",
+            "curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh",
+        ])
+        .env("TERMOS_NO_MODIFY_PATH", "1");
+        if let Some(ref dir) = install_dir {
+            cmd.env("TERMOS_INSTALL_DIR", dir);
+        }
+        let ok = cmd.output().is_ok_and(|o| o.status.success());
+        if ok {
+            let new_bin = install_dir
+                .map(|d| d.join("termos"))
+                .filter(|p| p.is_file())
+                .or_else(|| std::env::current_exe().ok());
+            if let Some(bin) = new_bin {
+                push_bg_toast(Toast::new(
+                    format!("Updated {tag}"),
+                    "Restarting...",
+                    None,
+                    None,
+                ));
+                let slot = RESTART_TARGET.get_or_init(|| std::sync::Mutex::new(None));
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(bin);
+                }
+            } else {
+                push_bg_toast(Toast::new(
+                    format!("Updated {tag}"),
+                    "Restart TermOS",
+                    None,
+                    None,
+                ));
+            }
         } else {
-            Toast::new("Update failed", "Run install.sh manually", None, None)
-        };
-        push_bg_toast(t);
+            push_bg_toast(Toast::new(
+                "Update failed",
+                "Run 'termos update'",
+                None,
+                None,
+            ));
+        }
     });
 }
 

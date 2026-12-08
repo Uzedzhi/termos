@@ -39,13 +39,13 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 - **Windows/macOS-Style App Grid (`⊞ Apps` / `Ctrl+P`)** — Clean 3-column card grid of all built-in and installed Store apps with live search and clickable **`★ Dock`** / **`☆ Pin`** toggles so you control exactly which apps appear on the bottom dock.
 - **Native Built-in Apps** — Multi-tab & split **Terminal** (`Alt+T`), visual **Git Workbench** (`Alt+I`), **System Monitor** with CPU/RAM/ports/process management (`Alt+M`), persistent Markdown **Notes** (`Alt+N`), and **Herdr AI** workspace (`Alt+A`).
 - **Laptop-Ready Top Bar** — Live CPU, RAM, Wi-Fi/LAN status, Battery % + charging indicator (with low-battery alerts), wallpaper switcher, Quick Settings popover, and clock.
-- **Auto-Update Notifications & Compact Toasts** — Checks GitHub Releases in the background on startup and shows a compact clickable notification toast to install the latest release automatically.
+- **Auto-Update Notifications & Seamless Restart** — Checks GitHub Releases in the background on startup; clicking the update toast installs the new binary and automatically restarts TermOS into the updated version with your session preserved (or run `termos update` from any shell).
 - **Low-CPU / Low-RAM Engine** — Event-driven redraw loop (~5.5 MB RSS, <1% idle CPU), lazy System Monitor polling, and cached 20 FPS animated wallpaper rendering.
 - **Productivity Modals** — Project Directory Switcher (`Alt+P`), Keyboard Shortcuts Cheat Sheet (`Alt+H`), App Grid (`Ctrl+P`), Command Palette (`Ctrl+K`), Clipboard History (`Alt+V`), and an in-app **Add Custom Dock App** form in Settings.
 
 ### Platform support
 
-| Area | Linux | macOS |
+| Area | Linux (`x86_64` & `aarch64`) | macOS (`arm64` & `x86_64`) |
 | :--- | :---: | :---: |
 | Window manager, terminal, Git, Notes, Store, wallpapers | Yes | Yes |
 | System Monitor and top-bar telemetry (CPU, RAM, ports, battery, network, uptime) | Yes | Yes |
@@ -57,14 +57,20 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 
 ### Option 1: One-Line Installer (Linux & macOS)
 
-Installs the latest prebuilt release binary into `~/.local/bin/termos` without `sudo` and automatically adds it to your `PATH` (and symlinks into `/opt/homebrew/bin` or `/usr/local/bin` when writable) so you can just run `termos` from anywhere:
+Installs the latest prebuilt release binary (`linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`) into `~/.local/bin/termos` without `sudo` and automatically adds it to your `PATH` (and symlinks into `/opt/homebrew/bin` or `/usr/local/bin` when writable) so you can just run `termos` from anywhere:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh
 termos
 ```
 
-The installer verifies the SHA-256 published with each release and refuses to install on a mismatch (override with `TERMOS_SKIP_VERIFY=1` at your own risk; set `TERMOS_NO_MODIFY_PATH=1` to skip shell profile updates). Prebuilt Linux binaries are x86_64 only; on other architectures use Option 2.
+To update later from any terminal:
+
+```sh
+termos update
+```
+
+The installer verifies the SHA-256 published with each release and refuses to install on a mismatch (override with `TERMOS_SKIP_VERIFY=1` or `termos update --skip-verify` at your own risk; set `TERMOS_NO_MODIFY_PATH=1` to skip shell profile updates).
 
 ### Option 2: Build from Source (Linux & macOS)
 
@@ -160,7 +166,7 @@ It will automatically appear as a clickable pill in **Settings (`Alt+,`)**, the 
 ```text
 src/
 ├── main.rs            # Event loop, terminal setup, CLI entry
-├── cli.rs             # CLI flags & subcommands (notify, clipboard)
+├── cli.rs             # CLI flags & subcommands (update, notify, clipboard)
 ├── app.rs             # Window manager, workspaces, Command Palette, key/mouse dispatch
 ├── config.rs          # Private TOML config & sanitization
 ├── pty_term.rs        # Embedded PTY + vt100 emulator

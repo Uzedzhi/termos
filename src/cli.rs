@@ -46,6 +46,12 @@ pub enum Commands {
         /// Text to store in clipboard history
         text: String,
     },
+    /// Update termos to the latest GitHub release
+    Update {
+        /// Skip SHA-256 checksum verification (not recommended)
+        #[arg(long, default_value_t = false)]
+        skip_verify: bool,
+    },
     /// Inspect terminal, SSH, PTY, mouse, and app readiness
     Doctor,
 }
@@ -73,5 +79,17 @@ mod tests {
             let err = parse_workspace(bad).unwrap_err();
             assert!(!err.contains('\x1b'), "error must not echo ANSI: {err}");
         }
+    }
+
+    #[test]
+    fn cli_parses_update_subcommand() {
+        let cli = Cli::try_parse_from(["termos", "update"]).expect("parse update");
+        assert!(matches!(cli.command, Some(Commands::Update { skip_verify: false })));
+        let cli_skip =
+            Cli::try_parse_from(["termos", "update", "--skip-verify"]).expect("parse skip-verify");
+        assert!(matches!(
+            cli_skip.command,
+            Some(Commands::Update { skip_verify: true })
+        ));
     }
 }

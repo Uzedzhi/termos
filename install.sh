@@ -30,6 +30,7 @@ case "$os" in
   Linux)
     case "$arch" in
       x86_64|amd64) asset="linux-x86_64" ;;
+      aarch64|arm64) asset="linux-aarch64" ;;
       *)
         echo "No prebuilt Linux binary for $arch yet. Install with: cargo install --git https://github.com/$REPO" >&2
         exit 1

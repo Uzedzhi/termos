@@ -74,8 +74,28 @@ fn main() -> Result<()> {
             notifications::enqueue_clipboard(&text)?;
             Ok(())
         }
+        Some(Commands::Update { skip_verify }) => run_update(skip_verify),
         Some(Commands::Doctor) => run_doctor(),
     }
+}
+
+fn run_update(skip_verify: bool) -> Result<()> {
+    let mut cmd = std::process::Command::new("sh");
+    cmd.args([
+        "-c",
+        "curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh",
+    ]);
+    if let Some(dir) = notifications::resolve_update_install_dir() {
+        cmd.env("TERMOS_INSTALL_DIR", dir);
+    }
+    if skip_verify {
+        cmd.env("TERMOS_SKIP_VERIFY", "1");
+    }
+    let status = cmd.status()?;
+    if !status.success() {
+        anyhow::bail!("TermOS update failed (exit status {:?})", status.code());
+    }
+    Ok(())
 }
 
 fn run_init(force: bool) -> Result<()> {
@@ -282,10 +302,15 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
     let mut last_tick = Instant::now();
     let mut last_wp_frame = Instant::now();
     let mut needs_redraw = true;
+    let mut restart_bin: Option<std::path::PathBuf> = None;
 
     let run_result = (|| -> Result<()> {
         loop {
             if SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            if let Some(bin) = notifications::take_restart_target() {
+                restart_bin = Some(bin);
                 break;
             }
             if needs_redraw {
@@ -433,13 +458,31 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
         Ok(())
     })();
 
-    if !app.should_quit {
+    if !app.should_quit || restart_bin.is_some() {
         session::save_session(&app);
     }
-    if let Err(e) = terminal.show_cursor()
-        && (e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5)) {
-            std::mem::forget(terminal);
-        }
+    let forget_terminal = matches!(
+        terminal.show_cursor(),
+        Err(ref e) if e.kind() == io::ErrorKind::BrokenPipe || e.raw_os_error() == Some(5)
+    );
+    if forget_terminal {
+        std::mem::forget(terminal);
+    } else {
+        drop(terminal);
+    }
+    drop(_term_guard);
+
+    #[cfg(unix)]
+    if let Some(bin) = restart_bin {
+        use std::os::unix::process::CommandExt;
+        let err = std::process::Command::new(&bin)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        return Err(anyhow::anyhow!(
+            "Updated TermOS, but failed to restart {}: {err}",
+            notifications::sanitize_ipc_text(&bin.to_string_lossy())
+        ));
+    }
 
     run_result
 }
