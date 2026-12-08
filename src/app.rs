@@ -1887,42 +1887,18 @@ impl App {
     }
 
     pub fn is_desktop_covered(&self) -> bool {
-        if self.has_fullscreen_window() {
-            return true;
-        }
-        let desk = self.hits.desktop_area;
-        let desk_cells = u32::from(desk.width) * u32::from(desk.height);
-        if desk_cells == 0 {
-            return false;
-        }
-        self.current_ws().visible_windows().into_iter().any(|w| {
-            if w.maximized {
-                return true;
-            }
-            w.rect.is_some_and(|r| {
-                let inter = r.intersection(desk);
-                let covered = u32::from(inter.width) * u32::from(inter.height);
-                covered.saturating_mul(10) >= desk_cells.saturating_mul(9)
-            })
-        })
+        self.has_fullscreen_window()
     }
 
     pub fn wallpaper_pause_reason(&self) -> Option<&'static str> {
-        if self.has_fullscreen_window() {
+        if self.is_desktop_covered() {
             return Some("Fullscreen");
         }
-        if self.is_desktop_covered() {
-            return Some("Covered");
-        }
-        if self.config.general.wallpaper_power_save {
-            if self.is_ssh {
-                return Some("SSH");
-            }
-            if !self.telemetry.battery_charging
-                && self.telemetry.battery_pct.is_some_and(|b| b <= 20)
-            {
-                return Some("Battery");
-            }
+        if self.config.general.wallpaper_power_save
+            && !self.telemetry.battery_charging
+            && self.telemetry.battery_pct.is_some_and(|b| b <= 15)
+        {
+            return Some("Battery");
         }
         None
     }
@@ -1936,8 +1912,9 @@ impl App {
             return 0;
         }
         if self.config.general.wallpaper_power_save
-            && !self.telemetry.battery_charging
-            && self.telemetry.battery_pct.is_some_and(|b| b <= 40)
+            && (self.is_ssh
+                || (!self.telemetry.battery_charging
+                    && self.telemetry.battery_pct.is_some_and(|b| b <= 40)))
         {
             return configured.min(10);
         }
@@ -5116,10 +5093,9 @@ mod wallpaper_motion_tests {
             maximized: false,
         });
         app.current_ws_mut().focused = Some(id);
-        assert!(app.is_desktop_covered());
-        assert_eq!(app.wallpaper_pause_reason(), Some("Covered"));
-        assert_eq!(app.effective_wallpaper_fps(), 0);
-        assert_eq!(app.wallpaper_frame_interval(), None);
+        assert!(!app.is_desktop_covered());
+        assert_eq!(app.wallpaper_pause_reason(), None);
+        assert_eq!(app.effective_wallpaper_fps(), 20);
 
         app.current_ws_mut().windows[0].maximized = true;
         assert!(app.has_fullscreen_window());
@@ -5143,8 +5119,8 @@ mod wallpaper_motion_tests {
         assert_eq!(app.effective_wallpaper_fps(), 20);
 
         app.is_ssh = true;
-        assert_eq!(app.wallpaper_pause_reason(), Some("SSH"));
-        assert_eq!(app.effective_wallpaper_fps(), 0);
+        assert_eq!(app.wallpaper_pause_reason(), None);
+        assert_eq!(app.effective_wallpaper_fps(), 10);
 
         app.config.general.wallpaper_power_save = false;
         assert_eq!(app.effective_wallpaper_fps(), 20);
