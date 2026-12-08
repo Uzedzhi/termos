@@ -48,7 +48,7 @@ pub fn draw_settings_view(frame: &mut Frame, app: &mut App, area: Rect) {
                 Style::default().fg(pal.fg).add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                "   Changes apply live and save to ~/.config/termos/config.toml",
+                "   ~/.config/termos/config.toml",
                 Style::default().fg(pal.fg_muted),
             ),
         ])),
