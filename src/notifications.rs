@@ -468,7 +468,7 @@ pub fn spawn_update_check() {
         if let Some(tag) = extract_latest_tag_from_json(&body)
             && tag != current_release_tag()
         {
-            let mut t = Toast::new(format!("New {tag}"), "Click to update", None, None);
+            let mut t = Toast::new(format!("New {tag}"), "Update", None, None);
             t.update_tag = Some(tag);
             t.ttl = Duration::from_secs(12);
             push_bg_toast(t);
