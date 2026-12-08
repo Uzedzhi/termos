@@ -57,14 +57,14 @@ It brings floating & tiled windows, true edge-to-edge fullscreen, 4 virtual work
 
 ### Option 1: One-Line Installer (Linux & macOS)
 
-Installs the latest prebuilt release binary into `~/.local/bin/termos` without `sudo`:
+Installs the latest prebuilt release binary into `~/.local/bin/termos` without `sudo` and automatically adds it to your `PATH` (and symlinks into `/opt/homebrew/bin` or `/usr/local/bin` when writable) so you can just run `termos` from anywhere:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/wolferd-wolf/termos/main/install.sh | sh
 termos
 ```
 
-The installer verifies the SHA-256 published with each release and refuses to install on a mismatch (override with `TERMOS_SKIP_VERIFY=1` at your own risk). Prebuilt Linux binaries are x86_64 only; on other architectures use Option 2.
+The installer verifies the SHA-256 published with each release and refuses to install on a mismatch (override with `TERMOS_SKIP_VERIFY=1` at your own risk; set `TERMOS_NO_MODIFY_PATH=1` to skip shell profile updates). Prebuilt Linux binaries are x86_64 only; on other architectures use Option 2.
 
 ### Option 2: Build from Source (Linux & macOS)
 

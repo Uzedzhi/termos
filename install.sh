@@ -105,11 +105,78 @@ if [ "$os" = "Darwin" ] && command -v xattr >/dev/null 2>&1; then
 fi
 
 echo "Installed $("$INSTALL_DIR/termos" --version) to $INSTALL_DIR/termos"
+
+add_to_path_file() {
+  rc_file="$1"
+  line="$2"
+  mkdir -p "$(dirname "$rc_file")"
+  if [ -f "$rc_file" ] && grep -Fq "$INSTALL_DIR" "$rc_file" 2>/dev/null; then
+    return 0
+  fi
+  if [ -f "$rc_file" ] && [ "$INSTALL_DIR" = "$HOME/.local/bin" ] && grep -Fq '.local/bin' "$rc_file" 2>/dev/null; then
+    return 0
+  fi
+  printf '\n# Added by TermOS installer\n%s\n' "$line" >> "$rc_file"
+  updated_rcs="${updated_rcs:+$updated_rcs, }$rc_file"
+}
+
+linked_path=""
+updated_rcs=""
 case ":${PATH:-}:" in
-  *":$INSTALL_DIR:"*) ;;
+  *":$INSTALL_DIR:"*)
+    echo "Run 'termos' from anywhere to launch TermOS."
+    ;;
   *)
-    echo ""
-    echo "Add $INSTALL_DIR to your PATH to run 'termos' from anywhere:"
-    echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
+    for candidate in /opt/homebrew/bin /usr/local/bin; do
+      case ":${PATH:-}:" in
+        *":$candidate:"*)
+          if [ -d "$candidate" ] && [ -w "$candidate" ]; then
+            if ln -sf "$INSTALL_DIR/termos" "$candidate/termos" 2>/dev/null; then
+              linked_path="$candidate/termos"
+              break
+            fi
+          fi
+          ;;
+      esac
+    done
+
+    if [ "${TERMOS_NO_MODIFY_PATH:-0}" != "1" ]; then
+      if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
+        path_line='export PATH="$HOME/.local/bin:$PATH"'
+        fish_line='fish_add_path "$HOME/.local/bin"'
+      else
+        path_line="export PATH=\"$INSTALL_DIR:\$PATH\""
+        fish_line="fish_add_path \"$INSTALL_DIR\""
+      fi
+
+      shell_name=$(basename "${SHELL:-sh}")
+      added_any=0
+      if [ "$shell_name" = "zsh" ] || [ -f "$HOME/.zshrc" ] || [ "$os" = "Darwin" ]; then
+        add_to_path_file "$HOME/.zshrc" "$path_line"
+        added_any=1
+      fi
+      if [ "$shell_name" = "bash" ] || [ -f "$HOME/.bashrc" ]; then
+        add_to_path_file "$HOME/.bashrc" "$path_line"
+        added_any=1
+      fi
+      if [ "$shell_name" = "fish" ] || [ -f "$HOME/.config/fish/config.fish" ]; then
+        add_to_path_file "$HOME/.config/fish/config.fish" "$fish_line"
+        added_any=1
+      fi
+      if [ "$added_any" -eq 0 ]; then
+        add_to_path_file "$HOME/.profile" "$path_line"
+      fi
+    fi
+
+    if [ -n "$linked_path" ]; then
+      echo "Linked $linked_path -> $INSTALL_DIR/termos"
+      echo "Run 'termos' from anywhere right now to launch TermOS."
+    elif [ -n "$updated_rcs" ]; then
+      echo "Added $INSTALL_DIR to PATH in: $updated_rcs"
+      echo "Open a new terminal (or run: export PATH=\"$INSTALL_DIR:\$PATH\") and type 'termos' from anywhere."
+    else
+      echo "Run 'termos' from anywhere after adding $INSTALL_DIR to your PATH:"
+      echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
+    fi
     ;;
 esac
