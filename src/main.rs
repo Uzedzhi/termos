@@ -41,7 +41,20 @@ fn write_stderr_line(line: &str) {
 }
 use std::time::{Duration, Instant};
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tune_allocator() {
+    // Prevent glibc from reserving a 64 MB virtual arena per spawned PTY/helper thread,
+    // which otherwise inflates VIRT/VmSize to 140–200+ MB even when RSS is ~6 MB.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn tune_allocator() {}
+
 fn main() -> Result<()> {
+    tune_allocator();
     let cli = match Cli::try_parse() {
         Ok(c) => c,
         Err(e) => {
@@ -374,7 +387,7 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                     && !SHUTDOWN_REQUESTED.load(std::sync::atomic::Ordering::SeqCst)
                 {
                     let max_wait = if app.has_active_pty() { 33 } else { 500 };
-                    let wait_ms = timeout.as_millis().min(max_wait) as i32;
+                    let wait_ms = timeout.as_micros().div_ceil(1_000).min(max_wait) as i32;
                     match poll_stdin(wait_ms) {
                         StdinPoll::HungUp => break,
                         StdinPoll::Timeout => {}
