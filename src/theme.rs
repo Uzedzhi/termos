@@ -14,7 +14,7 @@ pub const WIN_ALT: Color = Color::Rgb(24, 27, 34);
 pub const WIN_SHADOW: Color = Color::Rgb(6, 7, 9);
 pub const TB_ACTIVE_BG: Color = Color::Rgb(28, 31, 39);
 pub const TB_INACTIVE_BG: Color = Color::Rgb(19, 21, 27);
-pub const BORDER_ACTIVE: Color = Color::Rgb(122, 129, 142);
+pub const BORDER_ACTIVE: Color = Color::Rgb(96, 104, 118);
 pub const BORDER_DIM: Color = Color::Rgb(42, 46, 56);
 
 pub const FG: Color = Color::Rgb(236, 239, 244);
@@ -282,16 +282,18 @@ pub fn draw_os_window(
 
     frame.render_widget(Paragraph::new(title_line), titlebar_drag);
 
+    let ctrl_fg = if focused { pal.fg_dim } else { pal.fg_muted };
+    let close_fg = if focused { RED } else { pal.fg_muted };
     frame.render_widget(
-        Paragraph::new(Span::styled(" ─ ", Style::default().fg(pal.fg_dim).bg(tb_bg))),
+        Paragraph::new(Span::styled(" ─ ", Style::default().fg(ctrl_fg).bg(tb_bg))),
         min_btn,
     );
     frame.render_widget(
-        Paragraph::new(Span::styled(" □ ", Style::default().fg(AMBER).bg(tb_bg))),
+        Paragraph::new(Span::styled(" □ ", Style::default().fg(ctrl_fg).bg(tb_bg))),
         max_btn,
     );
     frame.render_widget(
-        Paragraph::new(Span::styled(" × ", Style::default().fg(RED).bg(tb_bg))),
+        Paragraph::new(Span::styled(" × ", Style::default().fg(close_fg).bg(tb_bg))),
         close_btn,
     );
 
