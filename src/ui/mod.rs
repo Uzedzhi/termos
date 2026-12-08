@@ -109,7 +109,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             frame,
             layout[1],
             &app.wallpaper,
-            app.tick_count,
+            wallpaper::animation_frame(),
             app.telemetry.cpu_total_pct,
         );
 

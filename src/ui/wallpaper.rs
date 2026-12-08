@@ -3,6 +3,19 @@ use ratatui::style::{Color, Style};
 use ratatui::Frame;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static ANIMATION_FRAME: AtomicU64 = AtomicU64::new(0);
+
+/// Advances the 20 FPS wallpaper animation clock by one frame.
+pub fn advance_animation_frame() -> u64 {
+    ANIMATION_FRAME.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Returns the current 20 FPS wallpaper animation frame counter.
+pub fn animation_frame() -> u64 {
+    ANIMATION_FRAME.load(Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WallpaperKind {
@@ -16,6 +29,17 @@ pub enum WallpaperKind {
 }
 
 impl WallpaperKind {
+    pub fn is_animated(&self) -> bool {
+        matches!(
+            self,
+            WallpaperKind::Alpine
+                | WallpaperKind::Matrix
+                | WallpaperKind::Nebula
+                | WallpaperKind::Contour
+                | WallpaperKind::Starfield
+        )
+    }
+
     pub fn try_from_spec(spec: &str, custom_files: &[PathBuf]) -> Option<Self> {
         match spec.to_lowercase().as_str() {
             "matrix" => Some(WallpaperKind::Matrix),
@@ -151,12 +175,12 @@ struct WallpaperCellCache {
     cells: Vec<CachedCell>,
 }
 
-/// Living monochrome pixel-art wallpapers + custom image loader rendered via cached cells.
+/// Living monochrome pixel-art wallpapers + custom image loader rendered via cached cells at 20 FPS.
 pub fn draw_pixel_wallpaper(
     frame: &mut Frame,
     area: Rect,
     kind: &WallpaperKind,
-    tick: u64,
+    anim_frame: u64,
     cpu_pct: u16,
 ) {
     const MAX_WP_W: usize = 1024;
@@ -193,24 +217,25 @@ pub fn draw_pixel_wallpaper(
         }
     }
 
-    // Unified cell cache across ALL presets (Braille, Matrix, Quadrant, Custom) so mouse moves,
-    // window drags, typing, and PTY bursts never recompute wallpaper geometry.
+    // Unified cell cache across ALL presets (Braille, Matrix, Quadrant, Custom) at 20 FPS so
+    // mouse moves, window drags, typing, and PTY bursts between frames hit the cache directly.
     static CELL_CACHE: std::sync::OnceLock<std::sync::Mutex<WallpaperCellCache>> =
         std::sync::OnceLock::new();
 
-    let tick_key = match kind {
+    let frame_key = match kind {
         WallpaperKind::Minimal | WallpaperKind::Custom(_) => 0,
-        WallpaperKind::Alpine => tick / 2,
-        WallpaperKind::Nebula | WallpaperKind::Contour => tick / 4,
-        WallpaperKind::Starfield => tick / 6,
-        WallpaperKind::Matrix => tick,
+        WallpaperKind::Alpine
+        | WallpaperKind::Nebula
+        | WallpaperKind::Contour
+        | WallpaperKind::Starfield
+        | WallpaperKind::Matrix => anim_frame,
     };
     let cpu_key = match kind {
         WallpaperKind::Alpine => u16::from(cpu_pct > 40),
         WallpaperKind::Matrix => u16::from(cpu_pct >= 65),
         _ => 0,
     };
-    let key = (kind.id_string(), w, h, tick_key, cpu_key);
+    let key = (kind.id_string(), w, h, frame_key, cpu_key);
 
     let cache = CELL_CACHE.get_or_init(|| std::sync::Mutex::new(WallpaperCellCache::default()));
     let Ok(mut qc_guard) = cache.lock() else { return; };
@@ -221,9 +246,11 @@ pub fn draw_pixel_wallpaper(
         qc.cells.reserve(w * h);
 
         match kind {
-            WallpaperKind::Contour => render_braille_contour(&mut qc.cells, w, h, tick_key),
-            WallpaperKind::Starfield => render_braille_starfield(&mut qc.cells, w, h, tick_key),
-            WallpaperKind::Matrix => render_matrix_wallpaper(&mut qc.cells, w, h, tick, cpu_pct),
+            WallpaperKind::Contour => render_braille_contour(&mut qc.cells, w, h, frame_key),
+            WallpaperKind::Starfield => render_braille_starfield(&mut qc.cells, w, h, frame_key),
+            WallpaperKind::Matrix => {
+                render_matrix_wallpaper(&mut qc.cells, w, h, frame_key, cpu_pct)
+            }
             WallpaperKind::Alpine
             | WallpaperKind::Minimal
             | WallpaperKind::Nebula
@@ -258,13 +285,13 @@ pub fn draw_pixel_wallpaper(
                             &mut qc.pixels,
                             pw,
                             ph,
-                            tick_key,
+                            frame_key,
                             cpu_pct > 40,
                             qc.alpine_obs_pos,
                         );
                     }
                     WallpaperKind::Minimal => paint_minimal(&mut qc.pixels, pw, ph),
-                    WallpaperKind::Nebula => paint_nebula(&mut qc.pixels, pw, ph, tick_key),
+                    WallpaperKind::Nebula => paint_nebula(&mut qc.pixels, pw, ph, frame_key),
                     WallpaperKind::Custom(path) => {
                         if !paint_custom_image(&mut qc.pixels, pw, ph, path) {
                             if qc.alpine_base_size != (pw, ph) {
@@ -287,7 +314,7 @@ pub fn draw_pixel_wallpaper(
                                 &mut qc.pixels,
                                 pw,
                                 ph,
-                                tick / 2,
+                                anim_frame,
                                 cpu_pct > 40,
                                 qc.alpine_obs_pos,
                             );
@@ -542,7 +569,7 @@ fn paint_alpine_static(pixels: &mut [Vec<Color>], pw: usize, ph: usize) -> Optio
         }
     }
 
-    // Alpine observatory dome (beacon pixel is animated per-phase)
+    // Alpine observatory dome (beacon pixel is animated per-frame)
     let obs_x = pw * 26 / 100;
     let obs_base_y = mid_profile[obs_x];
     let obs_pos = if obs_base_y >= 7 && obs_x >= 4 && obs_x + 5 < pw {
@@ -603,11 +630,12 @@ fn paint_alpine_animated(
     pixels: &mut [Vec<Color>],
     pw: usize,
     ph: usize,
-    phase: u64,
+    anim_frame: u64,
     cpu_high: bool,
     obs_pos: Option<(usize, usize)>,
 ) {
-    // Living starfield with gentle monochrome twinkle (only on unoccluded sky pixels)
+    // Living starfield with smooth monochrome twinkle at 20 FPS
+    let star_phase = anim_frame / 5;
     for (y, row) in pixels.iter_mut().enumerate().take(ph * 45 / 100).skip(2) {
         for (x, pixel) in row.iter_mut().enumerate().take(pw.saturating_sub(2)).skip(2) {
             if !matches!(*pixel, SKY_TOP | SKY_MID | SKY_LOW) {
@@ -615,10 +643,10 @@ fn paint_alpine_animated(
             }
             let hash = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) % 277;
             if hash == 0 {
-                let twinkle = (phase + x as u64 + y as u64).is_multiple_of(7);
+                let twinkle = (star_phase + x as u64 + y as u64).is_multiple_of(7);
                 *pixel = if twinkle { GRAY_LIGHT } else { WHITE };
             } else if hash == 7 {
-                let twinkle = (phase + x as u64).is_multiple_of(9);
+                let twinkle = (star_phase + x as u64).is_multiple_of(9);
                 *pixel = if twinkle { WHITE } else { GRAY_LIGHT };
             } else if hash == 19 {
                 *pixel = GRAY_MID;
@@ -628,18 +656,18 @@ fn paint_alpine_animated(
 
     // Reactive CPU telemetry beacon on the observatory spire
     if let Some((bx, by)) = obs_pos {
-        let blink_rate = if cpu_high { 2 } else { 4 };
-        pixels[by][bx] = if phase.is_multiple_of(blink_rate) {
+        let blink_period = if cpu_high { 8 } else { 20 };
+        pixels[by][bx] = if (anim_frame % blink_period) < (blink_period / 2) {
             WHITE
         } else {
             GRAY_MID
         };
     }
 
-    // Living moonlight lake shimmer (confined to the narrow shimmer band under the moon)
+    // Living moonlight lake shimmer gliding smoothly at 20 FPS
     let horizon = ph * 68 / 100;
     let moon_cx = (pw * 74 / 100) as isize;
-    let wave_off = (phase % 5) as usize;
+    let wave_off = ((anim_frame / 3) % 5) as usize;
     for (dy, row) in pixels.iter_mut().skip(horizon).enumerate() {
         if !dy.is_multiple_of(2) {
             continue;
@@ -661,7 +689,7 @@ fn render_matrix_wallpaper(
     cells: &mut Vec<CachedCell>,
     w: usize,
     h: usize,
-    tick: u64,
+    anim_frame: u64,
     cpu_pct: u16,
 ) {
     const GLYPHS: &[u8] = b"0123456789ABCDEFabcdef.:+*#@$%";
@@ -680,18 +708,18 @@ fn render_matrix_wallpaper(
         let step_div = (3u64.saturating_sub(seed % 2 + boost)).max(1);
         let len = (6 + (seed >> 8) % 9) as isize;
         let period = h as isize + len + 6 + ((seed >> 16) % 14) as isize;
-        let head = ((tick / step_div + (seed >> 24)) % period as u64) as isize;
+        let head = ((anim_frame / step_div + (seed >> 24)) % period as u64) as isize;
 
         let row_start = (head - len + 1).max(0) as usize;
         let row_end = (head + 1).min(h as isize).max(0) as usize;
         for row in row_start..row_end {
             let dist = head - row as isize;
             let (ch, fg) = if dist == 0 {
-                let idx = ((tick / 2 + row as u64 + seed) as usize) % GLYPHS.len();
+                let idx = ((anim_frame / 3 + row as u64 + seed) as usize) % GLYPHS.len();
                 (GLYPHS[idx] as char, Color::Rgb(182, 240, 196))
             } else {
                 let fade = 1.0 - (dist as f32 / len as f32);
-                let idx = ((tick / 6 + row as u64 * 3 + seed) as usize) % GLYPHS.len();
+                let idx = ((anim_frame / 8 + row as u64 * 3 + seed) as usize) % GLYPHS.len();
                 let r = (14.0 + fade * 48.0) as u8;
                 let g = (38.0 + fade * 136.0) as u8;
                 let b = (22.0 + fade * 76.0) as u8;
@@ -713,8 +741,8 @@ const BAYER4: [[i32; 4]; 4] = [
     [15, 7, 13, 5],
 ];
 
-fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, phase: u64) {
-    let t = phase as f32 * 0.14;
+fn paint_nebula(pixels: &mut [Vec<Color>], pw: usize, ph: usize, anim_frame: u64) {
+    let t = anim_frame as f32 * 0.025;
     let inv_pw = 1.0 / pw.max(1) as f32;
     let inv_ph = 1.0 / ph.max(1) as f32;
 
@@ -879,8 +907,8 @@ fn paint_minimal(pixels: &mut [Vec<Color>], pw: usize, ph: usize) {
     }
 }
 
-/// 2x4 Braille topographic contour map (8 subpixels per character cell), rendered into cache.
-fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase_step: u64) {
+/// 2x4 Braille topographic contour map (8 subpixels per character cell), rendered at 20 FPS.
+fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, anim_frame: u64) {
     const DOT_BITS: [[u8; 2]; 4] = [
         [0x01, 0x08],
         [0x02, 0x10],
@@ -891,7 +919,7 @@ fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase
     let sub_h = h * 4;
     let inv_bw = 8.5 / sub_w.max(1) as f32;
     let inv_bh = 5.2 / sub_h.max(1) as f32;
-    let phase = (phase_step as f32) * 0.06;
+    let phase = (anim_frame as f32) * 0.015;
 
     let mut sin_x = Vec::with_capacity(sub_w);
     let mut x17 = Vec::with_capacity(sub_w);
@@ -953,14 +981,15 @@ fn render_braille_contour(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase
     }
 }
 
-/// 2x4 Braille crisp starfield with subtle nebula horizon (8 subpixels per cell), rendered into cache.
-fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, phase_step: u64) {
+/// 2x4 Braille crisp starfield with smooth twinkle at 20 FPS.
+fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, anim_frame: u64) {
     const DOT_BITS: [[u8; 2]; 4] = [
         [0x01, 0x08],
         [0x02, 0x10],
         [0x04, 0x20],
         [0x40, 0x80],
     ];
+    let phase = anim_frame / 4;
 
     for row in 0..h {
         let fy = row as f32 / h.max(1) as f32;
@@ -982,7 +1011,7 @@ fn render_braille_starfield(cells: &mut Vec<CachedCell>, w: usize, h: usize, pha
                         .wrapping_mul(1_274_126_177);
                     let z = hval ^ (hval >> 16);
                     if z.is_multiple_of(197) {
-                        let twinkle = !phase_step.wrapping_add(z % 31).is_multiple_of(9);
+                        let twinkle = !phase.wrapping_add(z % 31).is_multiple_of(9);
                         if twinkle {
                             bits |= dot_bit;
                             if z.is_multiple_of(7) {
@@ -1200,7 +1229,7 @@ mod tests {
             ] {
                 term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75))
                     .unwrap();
-                // Second draw with same tick exercises the unified cell cache path.
+                // Second draw with same frame exercises the unified cell cache path.
                 term.draw(|f| draw_pixel_wallpaper(f, f.area(), &kind, 42, 75))
                     .unwrap();
             }
