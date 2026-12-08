@@ -2,6 +2,23 @@
 
 All notable changes to **TermOS** are documented in this file.
 
+## [0.4.1] - 2026-12-08
+
+### Fixed
+- **Visibly live wallpapers**: Upgraded `Alpine` (drifting high-altitude night clouds, richer twinkling stars, periodic shooting stars, and wider moonlit lake ripples), `Contour` (faster dual-axis wave drift and space fallback for empty Braille cells), `Starfield` (two-layer parallax star drift), and `Nebula` (smoother drift).
+- **Live wallpapers stay running**: Stopped pausing animated wallpapers when floating windows are open or over SSH (now auto-pauses only on fullscreen or critical battery ≤15%), and treated Linux `"Not charging"` AC charge-limit status as plugged in.
+- **Lower memory footprint**: Capped Linux glibc malloc arenas (`M_ARENA_MAX = 2`) to prevent 140–200+ MB virtual memory inflation across PTY threads, defaulted fullscreen TUI apps (`Files`, `Code`, `Messages`, `AI`, custom apps) to zero scrollback (`1,000` lines for interactive terminals, `256` for the Store console), and freed unused wallpaper pixel caches on preset switch.
+
+### Changed
+- **UI polish**: Replaced the top-right `× Quit` text button with a quiet `⌽` power icon, softened active window borders, and removed decorative icon noise and placeholder clutter across Monitor, Git, Notes, Terminal, Store, Launcher, and Settings.
+
+## [0.4.0] - 2026-12-08
+
+### Added
+- **Terminal scrollback, search & copy**: Scrollable terminal history (`Shift+PgUp/PgDn`), in-pane scrollback search (`Ctrl+Shift+F`), and click-drag text selection/copy (`Ctrl+Shift+C`).
+- **Quarter-screen edge snapping & project layouts**: Drag windows to corners for quarter-screen snapping and persist workspace/window layouts in `.termos.toml`.
+- **Top-right Quit button & configurable wallpaper FPS**: Clickable quit control in the top bar and `Off` / `10` / `20` / `30` FPS controls in Settings and Quick Tray.
+
 ## [0.3.5] - 2026-12-07
 
 ### Fixed
