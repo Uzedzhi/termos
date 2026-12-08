@@ -79,21 +79,26 @@ impl SysTelemetry {
             prev_cpu: Vec::new(),
             refresh_counter: 0,
         };
-        s.refresh();
+        s.refresh(false);
         s
     }
 
-    pub fn refresh(&mut self) {
+    pub fn refresh(&mut self, include_monitor: bool) {
         self.uptime_secs = read_uptime();
         self.load_avg = read_loadavg();
         self.sample_cpu();
         self.sample_mem();
-        self.processes = read_top_processes(36);
-        if self.refresh_counter.is_multiple_of(8) {
+        if include_monitor {
+            self.processes = read_top_processes(36);
+        }
+        let slow_tick = self.refresh_counter.is_multiple_of(8);
+        if slow_tick {
             let (bat, chg) = read_battery_status();
             self.battery_pct = bat;
             self.battery_charging = chg;
             self.net_kind = read_network_kind();
+        }
+        if include_monitor && (slow_tick || self.disk_total_gb <= 0.01) {
             let (used, total) = read_root_disk_gb();
             self.disk_used_gb = used;
             self.disk_total_gb = total;
