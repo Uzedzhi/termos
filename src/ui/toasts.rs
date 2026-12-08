@@ -13,7 +13,7 @@ pub fn draw_toasts(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    let toast_w = 32u16.min(area.width.saturating_sub(4));
+    let toast_w = 36u16.min(area.width.saturating_sub(4));
     let tx = area.x + area.width.saturating_sub(toast_w + 2);
 
     for (idx, t) in toasts.into_iter().take(3).enumerate() {
