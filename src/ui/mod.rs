@@ -98,9 +98,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .any(|w| w.id == *fid && !w.minimized && w.maximized)
     });
 
+    let has_modal = app.launcher_open
+        || app.clipboard_open
+        || app.help_open
+        || app.project_open
+        || app.add_app_open
+        || app.palette_open
+        || app.quick_tray_open;
+
     if let Some(fid) = fullscreen_id {
         app.hits.desktop_area = area;
-        draw_single_window(frame, app, fid, area, true, true);
+        draw_single_window(frame, app, fid, area, !has_modal, true);
     } else {
         let layout = Layout::default()
             .direction(Direction::Vertical)
@@ -325,7 +333,14 @@ fn draw_desktop_windows(frame: &mut Frame, app: &mut App, area: Rect) {
             clamped
         };
 
-        let is_focused = focused_id == Some(id);
+        let has_modal = app.launcher_open
+            || app.clipboard_open
+            || app.help_open
+            || app.project_open
+            || app.add_app_open
+            || app.palette_open
+            || app.quick_tray_open;
+        let is_focused = focused_id == Some(id) && !has_modal;
         draw_single_window(frame, app, id, rect, is_focused, maximized);
     }
 }

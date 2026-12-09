@@ -19,7 +19,8 @@ use cli::{Cli, Commands};
 use crossterm::event::{self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::{
-    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+    disable_raw_mode, enable_raw_mode, BeginSynchronizedUpdate, EndSynchronizedUpdate,
+    EnterAlternateScreen, LeaveAlternateScreen,
 };
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
@@ -326,7 +327,11 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
                 break;
             }
             if needs_redraw {
-                if let Err(e) = terminal.draw(|frame| ui::draw(frame, &mut app)) {
+                let _ = execute!(terminal.backend_mut(), BeginSynchronizedUpdate);
+                let _ = terminal.hide_cursor();
+                let draw_res = terminal.draw(|frame| ui::draw(frame, &mut app)).map(|_| ());
+                let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
+                if let Err(e) = draw_res {
                     if e.kind() == io::ErrorKind::Interrupted {
                         continue;
                     }
