@@ -545,11 +545,28 @@ impl PtyTerminal {
                 }
             }
         }
-        if focused && screen.scrollback() == 0 && !screen.hide_cursor() && area.width > 0 && area.height > 0 {
-            let (cr, cc) = screen.cursor_position();
-            let cx = area.x + cc.min(area.width - 1);
-            let cy = area.y + cr.min(area.height - 1);
-            frame.set_cursor_position((cx, cy));
+        if focused && screen.scrollback() == 0 && !screen.hide_cursor() && !area.is_empty() {
+            let (row, col) = screen.cursor_position();
+            let row = row.min(area.height - 1);
+            let mut col = col.min(area.width - 1);
+            if screen
+                .cell(row, col)
+                .is_some_and(vt100::Cell::is_wide_continuation)
+            {
+                col = col.saturating_sub(1);
+            }
+
+            // Draw the cursor with the frame so it stays visible between terminal updates.
+            if let Some(cell) = buf.cell_mut((area.x + col, area.y + row)) {
+                if cell.fg == cell.bg {
+                    cell.fg = if cell.fg == default_fg {
+                        default_bg
+                    } else {
+                        default_fg
+                    };
+                }
+                cell.set_style(Style::new().add_modifier(Modifier::REVERSED));
+            }
         }
     }
 }
@@ -664,5 +681,36 @@ mod tests {
         assert_eq!(single, "world");
         let multi = extract_screen_range(parser.screen(), (6, 0), (5, 1));
         assert_eq!(multi, "world\nsecond");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn renders_cursor_in_focused_terminal_cell() -> Result<()> {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let area = Rect::new(2, 1, 12, 4);
+        let mut pty = PtyTerminal::spawn(
+            "/bin/sh",
+            &["-c", "read -r line"],
+            &[],
+            area.width,
+            area.height,
+            None,
+        )?;
+        pty.parser.lock().unwrap().process(b"ab\x1b[1;2H");
+        let mut terminal = Terminal::new(TestBackend::new(16, 6))?;
+
+        for (focused, cursor_visible) in [(true, true), (false, false), (true, false)] {
+            if focused && !cursor_visible {
+                pty.parser.lock().unwrap().process(b"\x1b[?25l");
+            }
+            let frame = terminal.draw(|frame| {
+                pty.render(frame, area, Color::White, Color::Black, focused);
+            })?;
+            let cell = &frame.buffer[(3, 1)];
+            assert_eq!(cell.symbol(), "b");
+            assert_eq!(cell.modifier.contains(Modifier::REVERSED), cursor_visible);
+        }
+        Ok(())
     }
 }

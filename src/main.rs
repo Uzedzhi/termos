@@ -309,6 +309,7 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
     }
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
+    terminal.hide_cursor()?;
     terminal.clear()?;
 
     let tick_rate = Duration::from_millis(cfg.general.tick_ms.clamp(50, 5_000));
@@ -328,7 +329,6 @@ fn run_os(initial_workspace: Option<usize>, fresh: bool) -> Result<()> {
             }
             if needs_redraw {
                 let _ = execute!(terminal.backend_mut(), BeginSynchronizedUpdate);
-                let _ = terminal.hide_cursor();
                 let draw_res = terminal.draw(|frame| ui::draw(frame, &mut app)).map(|_| ());
                 let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
                 if let Err(e) = draw_res {

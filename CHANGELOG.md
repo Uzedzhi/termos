@@ -2,6 +2,12 @@
 
 All notable changes to **TermOS** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Render a steady block cursor in embedded terminals, including in terminal emulators without synchronized output such as GNOME Console.
+
 ## [0.4.1] - 2026-12-08
 
 ### Fixed
